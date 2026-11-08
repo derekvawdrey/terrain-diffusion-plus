@@ -21,7 +21,7 @@ public final class TerrainDiffusionConfig {
     private static final int DEFAULT_PIPELINE_TENSOR_CACHE_MAX_MIB = 64;
     private static final int DEFAULT_HYDROLOGY_TILE_SIZE = 2048;
     private static final int MAX_HYDROLOGY_TILE_SIZE = 8192;
-    private static final int DEFAULT_HYDROLOGY_ANALYSIS_HALO = 128;
+    private static final int DEFAULT_HYDROLOGY_ANALYSIS_HALO = 384;
     private static final int DEFAULT_HYDROLOGY_WORKER_THREADS = 0;
     private static final int MAX_HYDROLOGY_WORKER_THREADS = 64;
     private static final int DEFAULT_INFERENCE_WORKER_THREADS = 0;
@@ -151,6 +151,35 @@ public final class TerrainDiffusionConfig {
         return configured;
     }
 
+    /** Numeric precision of the convolutions in the base and decoder models. */
+    public enum InferencePrecision {
+        /** Everything in float32. */
+        FP32,
+        /** Convolutions in float16 (tensor cores), everything else float32. */
+        FP16_CONV
+    }
+
+    /**
+     * {@code inference.precision}: {@code auto} (default) runs the base and decoder models'
+     * convolutions in float16 when the CUDA provider is active and keeps float32 everywhere
+     * else; {@code fp32} forces float32; {@code fp16} asks for float16 convolutions on any GPU
+     * provider. The per-call difference is about the size of the CPU-vs-GPU float32 difference,
+     * but like {@code inference.decoder_batch_size} it does change terrain bits, so keep it the
+     * same for a world's lifetime and across installs sharing a world or hydrology cache.
+     */
+    public static InferencePrecision inferencePrecision(boolean cudaProvider) {
+        String value = readString("inference.precision", "auto");
+        return switch (value) {
+            case "auto" -> cudaProvider ? InferencePrecision.FP16_CONV : InferencePrecision.FP32;
+            case "fp16" -> InferencePrecision.FP16_CONV;
+            case "fp32" -> InferencePrecision.FP32;
+            default -> {
+                System.err.println("Invalid inference.precision: " + value + ", using auto");
+                yield cudaProvider ? InferencePrecision.FP16_CONV : InferencePrecision.FP32;
+            }
+        };
+    }
+
     /** How far the pipeline's sliding windows overlap each other. */
     public enum WindowOverlap {
         /** Every decoder pixel is generated about twice and blended; the shipped behaviour. */
@@ -207,6 +236,19 @@ public final class TerrainDiffusionConfig {
 
     /** Region side length in blocks. Must be a positive power of 2 (128, 256, 512, ...). */
     public static int tileSize() {
+        return TileSizeHolder.VALUE;
+    }
+
+    /**
+     * Parsed once: the density function asks for the tile size on every block sample, and
+     * re-parsing the property each time was ~3% of a loaded server. The properties are loaded
+     * once at class initialisation and never change afterwards.
+     */
+    private static final class TileSizeHolder {
+        static final int VALUE = readTileSize();
+    }
+
+    private static int readTileSize() {
         int configuredTileSize = readInt("tile_size", DEFAULT_TILE_SIZE);
         if (configuredTileSize <= 0 || !isPowerOfTwo(configuredTileSize)) {
             System.err.println("Invalid tile_size: " + configuredTileSize + ", using default " + DEFAULT_TILE_SIZE);

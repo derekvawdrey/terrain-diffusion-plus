@@ -35,6 +35,11 @@
             "variable": "snowy",
             "op": "eq",
             "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
           }
         ],
         "noiseConditions": [
@@ -82,6 +87,11 @@
             "variable": "snowy",
             "op": "eq",
             "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
           }
         ],
         "noiseConditions": [
@@ -683,12 +693,22 @@
           {
             "variable": "treeCoverage",
             "op": "lte",
-            "value": 0.35
+            "value": 0.85
           },
           {
             "variable": "snowy",
             "op": "eq",
             "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
+          },
+          {
+            "variable": "elevationM",
+            "op": "lte",
+            "value": 700
           }
         ],
         "noiseConditions": [
@@ -2239,6 +2259,11 @@
             "variable": "snowy",
             "op": "eq",
             "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
           }
         ],
         "rarity": 10.0,
@@ -2672,7 +2697,17 @@
           {
             "variable": "treeCoverage",
             "op": "lte",
-            "value": 0.35
+            "value": 0.85
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
+          },
+          {
+            "variable": "elevationM",
+            "op": "lte",
+            "value": 700
           }
         ],
         "noiseConditions": [
@@ -3136,7 +3171,7 @@
           {
             "variable": "treeCoverage",
             "op": "lte",
-            "value": 0.7
+            "value": 0.85
           },
           {
             "variable": "elevationM",
@@ -3147,6 +3182,11 @@
             "variable": "snowy",
             "op": "eq",
             "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
           }
         ],
         "rarity": 5.0,

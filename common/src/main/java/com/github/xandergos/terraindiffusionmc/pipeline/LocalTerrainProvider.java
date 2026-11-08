@@ -199,6 +199,42 @@ public final class LocalTerrainProvider {
     private static record CacheKey(long seed, int scale, boolean blockLowAltitudeSources, int i1, int j1, int i2, int j2) {}
     private static record CacheEntry(HeightmapData data, AtomicLong lastAccessed, long bytes) {}
 
+    /**
+     * Regions fetched recently, in a small direct-mapped table. Minecraft samples the density
+     * function point by point (every {@code DensityFunctions.Ap2} wrapping it calls
+     * {@code compute}, not {@code fillArray}), so a chunk asks for the same 256-block region tens
+     * of thousands of times in a row. Before this table every one of those calls built a
+     * {@link CacheKey}, hashed it into {@link #CACHE} and bumped the shared {@link #CACHE_CLOCK}:
+     * 42% of a loaded server's samples. (A {@code ThreadLocal} memo still cost 15%.)
+     *
+     * <p>Entries are immutable and only hold final fields, so the unsynchronised reads are safe
+     * under the final-field publication rules: a racing reader sees either a complete entry or a
+     * stale one, and a stale one fails {@link RecentRegion#matches} and falls through to the
+     * cache. The full cache key is compared, so a seed or scale change misses; far-lookup
+     * approximations are never stored here.
+     */
+    private record RecentRegion(long seed, int scale, boolean blockLowAltitudeSources,
+                                int i1, int j1, int i2, int j2, HeightmapData data) {
+        boolean matches(long seed, int scale, boolean low, int i1, int j1, int i2, int j2) {
+            return this.i1 == i1 && this.j1 == j1 && this.i2 == i2 && this.j2 == j2
+                    && this.seed == seed && this.scale == scale && this.blockLowAltitudeSources == low;
+        }
+    }
+
+    private static final int RECENT_SLOTS = 64;
+    private static final RecentRegion[] RECENT = new RecentRegion[RECENT_SLOTS];
+
+    private static int recentSlot(int i1, int j1) {
+        int h = i1 * 0x9E3779B1 + j1 * 0x85EBCA6B;
+        return (h ^ (h >>> 16)) & (RECENT_SLOTS - 1);
+    }
+
+    private static HeightmapData rememberRecent(CacheKey key, int slot, HeightmapData data) {
+        RECENT[slot] = new RecentRegion(key.seed(), key.scale(), key.blockLowAltitudeSources(),
+                key.i1(), key.j1(), key.i2(), key.j2(), data);
+        return data;
+    }
+
     private static final int MAX_CACHE_ENTRIES = TerrainDiffusionConfig.terrainRegionCacheMaxEntries();
     private static final long MAX_CACHE_BYTES = TerrainDiffusionConfig.terrainRegionCacheMaxBytes();
     private static final Map<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();
@@ -364,6 +400,7 @@ public final class LocalTerrainProvider {
                 ACTIVE_TILE_BUILDS.get(), ACTIVE_FOREGROUND_BUILDS.get()));
         lines.add("Hydrology tiles resident: " + provider.hydrologyProvider.statusLine());
         lines.add("Coarse drainage super-tiles: " + provider.coarseDrainageProvider.statusLine());
+        lines.add("Chunk waits on terrain: " + terrainWaitSummary());
         lines.add("Pipeline windows retained: " + provider.pipeline.cacheStatusLine());
         return lines;
     }
@@ -466,11 +503,17 @@ public final class LocalTerrainProvider {
     public HeightmapData fetchHeightmap(int i1, int j1, int i2, int j2) {
         int scale = WorldScaleManager.getCurrentScale();
         boolean blockLowAltitudeSources = WorldScaleManager.shouldBlockLowAltitudeSources();
-        CacheKey key = new CacheKey(instanceSeed, scale, blockLowAltitudeSources, i1, j1, i2, j2);
+        long seed = instanceSeed;
+        int slot = recentSlot(i1, j1);
+        RecentRegion recent = RECENT[slot];
+        if (recent != null && recent.matches(seed, scale, blockLowAltitudeSources, i1, j1, i2, j2)) {
+            return recent.data();
+        }
+        CacheKey key = new CacheKey(seed, scale, blockLowAltitudeSources, i1, j1, i2, j2);
         CacheEntry cached = CACHE.get(key);
         if (cached != null) {
             cached.lastAccessed.set(CACHE_CLOCK.incrementAndGet());
-            return cached.data;
+            return rememberRecent(key, slot, cached.data);
         }
 
         // Fast path: every canonical tile this region needs is already in memory, so the region is
@@ -481,7 +524,7 @@ public final class LocalTerrainProvider {
         if (resident != null) {
             cacheHeightmap(key, resident);
             noteTerrainInterest(key, i1, j1, i2, j2);
-            return resident;
+            return rememberRecent(key, slot, resident);
         }
 
         // A structure search over unloaded terrain gets the coarse map's answer instead of a
@@ -493,7 +536,7 @@ public final class LocalTerrainProvider {
 
         HeightmapData generated = this.genHeightmap(key, i1, j1, i2, j2);
         noteTerrainInterest(key, i1, j1, i2, j2);
-        return generated;
+        return generated != null ? rememberRecent(key, slot, generated) : null;
     }
 
     /**
@@ -705,12 +748,39 @@ public final class LocalTerrainProvider {
                     OnnxModel.getResolvedInferenceProvider(), j1, i1, j2, i2, regionWidth, regionHeight);
             INFERENCE_EXECUTOR.submit(toRun);
         }
+        long waitStart = System.nanoTime();
         try {
             return toRun.get();
         } catch (Exception e) {
             PENDING.remove(key);
             throw new RuntimeException("Terrain tile failed: " + key, e);
+        } finally {
+            recordTerrainWait(System.nanoTime() - waitStart, j1, i1);
         }
+    }
+
+    /**
+     * Time chunk-generation threads spent blocked on terrain that was not ready yet -- the only
+     * part of world generation a player can feel that is this mod's rather than Minecraft's.
+     * Waits over 100 ms are logged individually; totals are in {@link #terrainWaitSummary()}.
+     */
+    private static final java.util.concurrent.atomic.LongAdder TERRAIN_WAIT_NANOS = new java.util.concurrent.atomic.LongAdder();
+    private static final java.util.concurrent.atomic.LongAdder TERRAIN_WAITS = new java.util.concurrent.atomic.LongAdder();
+    private static final java.util.concurrent.atomic.LongAdder TERRAIN_REQUESTS_BLOCKED = new java.util.concurrent.atomic.LongAdder();
+
+    private static void recordTerrainWait(long nanos, int blockX, int blockZ) {
+        TERRAIN_WAITS.increment();
+        TERRAIN_WAIT_NANOS.add(nanos);
+        if (nanos > 100_000_000L) {
+            TERRAIN_REQUESTS_BLOCKED.increment();
+            LOG.info("Chunk generation waited {} ms for terrain at ({}, {})", nanos / 1_000_000L, blockX, blockZ);
+        }
+    }
+
+    /** One line for diagnostics: how often and how long chunk generation waited on terrain. */
+    public static String terrainWaitSummary() {
+        return String.format("%d uncached region requests, %d waited > 100 ms, %.1f s total wait",
+                TERRAIN_WAITS.sum(), TERRAIN_REQUESTS_BLOCKED.sum(), TERRAIN_WAIT_NANOS.sum() / 1e9);
     }
 
     /** Whether canonical tiles around the player are built ahead of the request that needs them. */
@@ -759,6 +829,15 @@ public final class LocalTerrainProvider {
         /** Direction the focus has consistently been moving in, as a signum pair. */
         private volatile int headingI;
         private volatile int headingJ;
+        /**
+         * Direction of the most recent crossing alone, used while no heading has enough votes.
+         * Without it the first tile in any new direction was always built on demand -- the one
+         * terrain stall left in continuous travel (measured: 2.0 s at the first crossing, none
+         * after). Guessing from one crossing wastes at most one background build when the guess
+         * is wrong; tiles are deterministic, so warming never changes what is generated.
+         */
+        private volatile int lastStepI;
+        private volatile int lastStepJ;
         /** Running vote per axis, so one sideways step cannot redirect warming. */
         private int voteI;
         private int voteJ;
@@ -779,6 +858,10 @@ public final class LocalTerrainProvider {
                 voteJ = clampVote(voteJ + Integer.signum(deltaJ));
                 headingI = Math.abs(voteI) >= HEADING_CONFIDENCE ? Integer.signum(voteI) : 0;
                 headingJ = Math.abs(voteJ) >= HEADING_CONFIDENCE ? Integer.signum(voteJ) : 0;
+                if (deltaI != 0 || deltaJ != 0) {
+                    lastStepI = Integer.signum(deltaI);
+                    lastStepJ = Integer.signum(deltaJ);
+                }
             }
             focus = new Focus(seed, scale, blockLowAltitudeSources, tileI, tileJ);
             // Also arm the coarse drainage warmer from here. Its own trigger only fires when a
@@ -845,6 +928,10 @@ public final class LocalTerrainProvider {
             if (target.equals(warmedFor)) return false;
             int hi = headingI;
             int hj = headingJ;
+            if (hi == 0 && hj == 0) {
+                hi = lastStepI;
+                hj = lastStepJ;
+            }
             if (hi == 0 && hj == 0) return false;
             int tileI = target.tileI() + hi;
             int tileJ = target.tileJ() + hj;
@@ -873,6 +960,7 @@ public final class LocalTerrainProvider {
     }
 
     private static void clearRegionCaches() {
+        java.util.Arrays.fill(RECENT, null);
         CACHE.clear();
         CACHE_BYTES.set(0L);
         PENDING.clear();
@@ -1049,7 +1137,7 @@ public final class LocalTerrainProvider {
                 downstream -> coarseDrainageProvider.boundaryInflow(
                         instanceSeed, scale, analysisI0, analysisJ0,
                         analysisHeight, analysisWidth, elevation, downstream),
-                smoothElevation);
+                smoothElevation, halo);
         // Inside a channel's valley the detail noise is blended back out, so beds and banks are
         // shaped by the carve and the water surface the banks hold, not by the dither.
         if (smoothElevation != null) {
@@ -1069,9 +1157,14 @@ public final class LocalTerrainProvider {
                 halo, halo, coreSize, coreSize, analysisWidth);
         float[] coreClimate = cropClimate(climate, analysisHeight, analysisWidth,
                 halo, halo, coreSize, coreSize);
+        // The classifier's landform slope filters across the tile edge, so it gets real terrain
+        // from the analysis halo on every side rather than clamping at the seam.
+        int slopeBorder = Math.min(halo, BiomeClassifier.SLOPE_INPUT_BORDER);
         float[] classifierElevation = carved.cropAdjustedElevation(
-                halo - 1, halo - 1, coreSize + 2, coreSize + 2, analysisWidth);
+                halo - slopeBorder, halo - slopeBorder, coreSize + 2 * slopeBorder, coreSize + 2 * slopeBorder,
+                analysisWidth);
         long tCrop = System.nanoTime();
+        dumpClimateForAnalysis(coreClimate, coreSize, coreJ0, coreI0);
         short[] biomes = BiomeClassifier.classify(coreElevation, coreClimate,
                 coreI0, coreJ0, classifierElevation, coreSize, coreSize, pixelSizeM);
         long tClassify = System.nanoTime();
@@ -1136,6 +1229,35 @@ public final class LocalTerrainProvider {
 
     private static long millis(long fromNanos, long toNanos) {
         return (toNanos - fromNanos) / 1_000_000L;
+    }
+
+    /**
+     * Analysis aid for the benchmarks: with {@code -Dtd.dumpDir=<dir>}, writes
+     * {@code climate-<x>-<z>.bin} -- side length (int32 LE) then mean annual temperature and
+     * annual precipitation (float32 LE planes) every 8 blocks of the tile core. Off by default.
+     */
+    private static void dumpClimateForAnalysis(float[] coreClimate, int coreSize, int blockX, int blockZ) {
+        String dir = System.getProperty("td.dumpDir");
+        if (dir == null || coreClimate == null) return;
+        int step = 8;
+        int side = coreSize / step;
+        int plane = coreSize * coreSize;
+        java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate(4 + side * side * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        out.putInt(side);
+        for (int p : new int[]{0, 2}) {
+            for (int r = 0; r < side; r++) {
+                for (int c = 0; c < side; c++) {
+                    out.putFloat(coreClimate[p * plane + (r * step + step / 2) * coreSize + c * step + step / 2]);
+                }
+            }
+        }
+        try {
+            java.nio.file.Path path = java.nio.file.Path.of(dir, "climate-" + blockX + "-" + blockZ + ".bin");
+            java.nio.file.Files.createDirectories(path.getParent());
+            java.nio.file.Files.write(path, out.array());
+        } catch (java.io.IOException e) {
+            LOG.debug("climate dump not written: {}", e.toString());
+        }
     }
 
     private float[] sampleClimate(int i1, int j1, int i2, int j2, int scale) {

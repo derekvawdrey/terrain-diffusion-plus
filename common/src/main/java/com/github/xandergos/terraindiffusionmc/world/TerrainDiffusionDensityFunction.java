@@ -22,12 +22,77 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
 
     public static final KeyDispatchDataCodec<TerrainDiffusionDensityFunction> CODEC_HOLDER = KeyDispatchDataCodec.of(CODEC);
 
+    /** Sentinel for a column whose surface height has not been looked up yet. */
+    private static final int UNSET = Integer.MIN_VALUE;
+
+    /**
+     * Surface heights of one chunk's 16x16 columns, filled lazily.
+     *
+     * <p>Minecraft evaluates this function once per <em>block</em> through the {@code Ap2}
+     * wrappers around it (not via {@link #fillArray}), walking y across 4x4-column cells, so a
+     * chunk asks for the same 256 column heights hundreds of thousands of times. Each of those
+     * used to resolve its region through {@link LocalTerrainProvider#fetchHeightmap} and convert
+     * the height again, which was most of a loaded server's CPU.
+     *
+     * <p>The cache only remembers values that are a pure function of (seed, scale, x, z), so it
+     * cannot change what is generated. Racing threads can only write the same value into a slot
+     * (int writes do not tear), and the arrays are filled with {@link #UNSET} before the object
+     * is published through a final field, so readers never see a half-built cache.
+     */
+    private static final class ChunkColumns {
+        final int chunkX;
+        final int chunkZ;
+        final long seed;
+        final int scale;
+        final boolean blockLowAltitudeSources;
+        final int[] heights = new int[256];
+
+        ChunkColumns(int chunkX, int chunkZ, long seed, int scale, boolean blockLowAltitudeSources) {
+            this.chunkX = chunkX;
+            this.chunkZ = chunkZ;
+            this.seed = seed;
+            this.scale = scale;
+            this.blockLowAltitudeSources = blockLowAltitudeSources;
+            java.util.Arrays.fill(heights, UNSET);
+        }
+    }
+
+    /**
+     * Per-instance column cache. {@link #mapAll} hands every {@code NoiseChunk} its own instance,
+     * so in chunk generation this is effectively per chunk and per thread; the router instance
+     * shared across threads (structure height probes) just replaces it more often.
+     */
+    private ChunkColumns columns;
+
     @Override
     public double compute(DensityFunction.FunctionContext context) {
         int x = context.blockX();
         int z = context.blockZ();
         int y = context.blockY();
 
+        int chunkX = x >> 4;
+        int chunkZ = z >> 4;
+        long seed = LocalTerrainProvider.getSeed();
+        int scale = WorldScaleManager.getCurrentScale();
+        boolean low = WorldScaleManager.shouldBlockLowAltitudeSources();
+        ChunkColumns cache = columns;
+        if (cache == null || cache.chunkX != chunkX || cache.chunkZ != chunkZ
+                || cache.seed != seed || cache.scale != scale || cache.blockLowAltitudeSources != low) {
+            cache = new ChunkColumns(chunkX, chunkZ, seed, scale, low);
+            columns = cache;
+        }
+        int slot = ((z & 15) << 4) | (x & 15);
+        int targetHeight = cache.heights[slot];
+        if (targetHeight == UNSET) {
+            targetHeight = surfaceHeight(x, z);
+            if (targetHeight == UNSET) return 1.0;
+            cache.heights[slot] = targetHeight;
+        }
+        return terrainSignedDensity(targetHeight, y);
+    }
+
+    /** The block-space surface height at (x, z), or {@link #UNSET} when no terrain is available. */
+    private static int surfaceHeight(int x, int z) {
         int tileSize = TerrainDiffusionConfig.tileSize();
         int tileShift = Integer.numberOfTrailingZeros(tileSize);
 
@@ -41,14 +106,13 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
 
         HeightmapData data = LocalTerrainProvider.getInstance().fetchHeightmap(blockStartZ, blockStartX, blockEndZ, blockEndX);
         if (data == null || data.heightmap == null) {
-            return 1.0;
+            return UNSET;
         }
 
         int localX = Math.max(0, Math.min(data.width  - 1, x - blockStartX));
         int localZ = Math.max(0, Math.min(data.height - 1, z - blockStartZ));
 
-        int targetHeight = HeightConverter.convertToMinecraftHeight(data.heightmap[localZ][localX]);
-        return terrainSignedDensity(targetHeight, y);
+        return HeightConverter.convertToMinecraftHeight(data.heightmap[localZ][localX]);
     }
 
     private static double terrainSignedDensity(int targetHeight, int y) {
@@ -120,7 +184,9 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
 
     @Override
     public DensityFunction mapAll(DensityFunction.Visitor visitor) {
-        return visitor.apply(this);
+        // A fresh instance per wiring (each NoiseChunk wires its own router) gives every chunk a
+        // private column cache; the function itself is stateless apart from that cache.
+        return visitor.apply(new TerrainDiffusionDensityFunction());
     }
 
     @Override

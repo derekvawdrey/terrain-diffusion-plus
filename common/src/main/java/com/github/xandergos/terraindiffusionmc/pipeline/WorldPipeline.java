@@ -739,7 +739,9 @@ public final class WorldPipeline implements AutoCloseable {
         int ci2 = -Math.floorDiv(-i2, S);
         int cj2 = -Math.floorDiv(-j2, S);
 
-        int win = 15, pad = (win - 1) / 2 + 1;
+        // One more coarse cell than the regression needs: the cubic climate sampler reads a 4x4
+        // neighbourhood, and clamping at a slice edge would differ between neighbouring tiles.
+        int win = 15, pad = (win - 1) / 2 + 1 + EXTRA_CLIMATE_PAD;
 
         FloatTensor coarseSlice = coarse.getSlice(
                 new int[]{0, ci1 - pad, cj1 - pad}, new int[]{7, ci2 + pad, cj2 + pad});
@@ -779,24 +781,27 @@ public final class WorldPipeline implements AutoCloseable {
             centralCoarse[ch] = cropArray(full, cenPad, cenPad, cenH, cenW);
         }
 
-        // Bilinear upsample to native resolution
+        // Cubic B-spline upsample to native resolution. Bilinear interpolation creased every
+        // climate field along the 512-block coarse cell edges, so each biome threshold traced
+        // straight segments and parallelograms aligned to that grid (independent map review).
         float[] climate = new float[5 * H * W];
         HydrologyParallel.forEachRow(0, H, W, r -> {
-            // fractional index into lbt/centralCoarse arrays (matches Python's u = (ii+0.5)/S - ci1 + 0.5)
-            float gridY    = (i1 + r + 0.5f) / S - ci1 + 0.5f;
+            // fractional index into lbt/centralCoarse arrays (Python's u = (ii+0.5)/S - ci1 + 0.5 at the
+            // original one-cell margin; each extra cell of padding shifts the arrays' origin by one)
+            float gridY    = (i1 + r + 0.5f) / S - ci1 + 0.5f + EXTRA_CLIMATE_PAD;
             float cenGridY = gridY;
             for (int c = 0; c < W; c++) {
-                float gridX    = (j1 + c + 0.5f) / S - cj1 + 0.5f;
+                float gridX    = (j1 + c + 0.5f) / S - cj1 + 0.5f + EXTRA_CLIMATE_PAD;
                 float cenGridX = gridX;
 
-                float tBase = bilinearSample2D(lbt[0], lH, lW, gridY, gridX);
-                float beta  = bilinearSample2D(lbt[1], lH, lW, gridY, gridX);
+                float tBase = bsplineSample2D(lbt[0], lH, lW, gridY, gridX);
+                float beta  = bsplineSample2D(lbt[1], lH, lW, gridY, gridX);
                 float tempReal = tBase + beta * Math.max(0f, elevFlat[r * W + c]);
 
                 climate[r * W + c]             = tempReal;
-                climate[H * W + r * W + c]     = bilinearSample2D(centralCoarse[3], cenH, cenW, cenGridY, cenGridX);
-                climate[2 * H * W + r * W + c] = bilinearSample2D(centralCoarse[4], cenH, cenW, cenGridY, cenGridX);
-                climate[3 * H * W + r * W + c] = bilinearSample2D(centralCoarse[5], cenH, cenW, cenGridY, cenGridX);
+                climate[H * W + r * W + c]     = bsplineSample2D(centralCoarse[3], cenH, cenW, cenGridY, cenGridX);
+                climate[2 * H * W + r * W + c] = bsplineSample2D(centralCoarse[4], cenH, cenW, cenGridY, cenGridX);
+                climate[3 * H * W + r * W + c] = bsplineSample2D(centralCoarse[5], cenH, cenW, cenGridY, cenGridX);
                 climate[4 * H * W + r * W + c] = beta;
             }
         });
@@ -849,6 +854,37 @@ public final class WorldPipeline implements AutoCloseable {
         HydrologyParallel.forEachRow(0, H, W, r ->
                 System.arraycopy(src[r + r0], c0, out[r], 0, W));
         return out;
+    }
+
+    /**
+     * Uniform cubic B-spline sample at fractional grid position (gy, gx): C2-smooth, never
+     * overshoots its control values, edges clamped. Iso-lines of the result are smooth curves
+     * instead of the cell-aligned polylines a bilinear field produces.
+     */
+    /** Coarse cells of climate context beyond what the bilinear sampler used to need. */
+    private static final int EXTRA_CLIMATE_PAD = 1;
+
+
+
+    static float bsplineSample2D(float[][] src, int H, int W, float gy, float gx) {
+        float y = Math.max(0f, Math.min(H - 1f, gy));
+        float x = Math.max(0f, Math.min(W - 1f, gx));
+        int y0 = (int) Math.floor(y), x0 = (int) Math.floor(x);
+        float ty = y - y0, tx = x - x0;
+        float[] wy = bsplineWeights(ty), wx = bsplineWeights(tx);
+        float sum = 0f;
+        for (int a = 0; a < 4; a++) {
+            float[] row = src[Math.max(0, Math.min(H - 1, y0 - 1 + a))];
+            float rowSum = 0f;
+            for (int b = 0; b < 4; b++) rowSum += wx[b] * row[Math.max(0, Math.min(W - 1, x0 - 1 + b))];
+            sum += wy[a] * rowSum;
+        }
+        return sum;
+    }
+
+    private static float[] bsplineWeights(float t) {
+        float t2 = t * t, t3 = t2 * t, u = 1f - t;
+        return new float[]{u * u * u / 6f, (3f * t3 - 6f * t2 + 4f) / 6f, (-3f * t3 + 3f * t2 + 3f * t + 1f) / 6f, t3 / 6f};
     }
 
     static float bilinearSample2D(float[][] src, int H, int W, float gy, float gx) {

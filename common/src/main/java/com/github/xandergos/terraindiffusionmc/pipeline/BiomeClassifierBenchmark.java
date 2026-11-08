@@ -58,8 +58,25 @@ public final class BiomeClassifierBenchmark {
             checksum = checksum(biomes);
             System.out.printf("  run %d: %d ms  [checksum %d, distinct %d]%n",
                     repeat + 1, elapsed, checksum, distinct(biomes));
+            if (repeat == repeats - 1) System.out.printf("  land quart edge share %.1f%%%n", 100 * quartEdgeShare(biomes, inputs.elevation, size));
         }
         System.out.printf("Best: %d ms  checksum %d%n", best, checksum);
+    }
+
+    /** Share of land quart cells (4-block grid) whose 4-neighbourhood holds another biome. */
+    private static double quartEdgeShare(short[] biomes, float[] elevation, int size) {
+        int q = size / 4;
+        long land = 0, edge = 0;
+        for (int r = 1; r < q - 1; r++) {
+            for (int c = 1; c < q - 1; c++) {
+                int i = (r * 4 + 2) * size + c * 4 + 2;
+                if (elevation[i] <= 0f) continue;
+                land++;
+                short b = biomes[i];
+                if (biomes[i - 4] != b || biomes[i + 4] != b || biomes[i - 4 * size] != b || biomes[i + 4 * size] != b) edge++;
+            }
+        }
+        return land == 0 ? 0 : (double) edge / land;
     }
 
     private record Inputs(float[] elevation, float[] elevationPadded, float[] climate) {}
@@ -70,7 +87,8 @@ public final class BiomeClassifierBenchmark {
      * slope kernel is the genuine neighbouring terrain, exactly as world generation supplies it.
      */
     private static Inputs realInputs(int size) throws Exception {
-        Path cache = Path.of("terrain-diffusion-cache", "classify-inputs-" + size + ".bin");
+        Path cache = Path.of("terrain-diffusion-cache", "classify-inputs-" + size
+                + "-" + Integer.getInteger("benchmark.originX", 0) + "-" + Integer.getInteger("benchmark.originZ", 0) + ".bin");
         Inputs cached = readCache(cache, size);
         if (cached != null) {
             System.out.printf("Loaded captured pipeline inputs from %s%n", cache);
@@ -79,8 +97,9 @@ public final class BiomeClassifierBenchmark {
 
         System.out.println("Capturing real pipeline inputs (loads models, generates one hydrology tile)...");
         long start = System.nanoTime();
+        int ox = Integer.getInteger("benchmark.originX", 0), oz = Integer.getInteger("benchmark.originZ", 0);
         LocalTerrainProvider.RiverTerrainData data =
-                LocalTerrainProvider.getRiverTerrainData(-1, -1, size + 1, size + 1, false);
+                LocalTerrainProvider.getRiverTerrainData(oz - 1, ox - 1, oz + size + 1, ox + size + 1, false);
         System.out.printf("Captured in %d ms%n", (System.nanoTime() - start) / 1_000_000L);
 
         int paddedWidth = size + 2;

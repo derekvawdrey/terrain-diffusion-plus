@@ -33,7 +33,7 @@ def uniform_noise(noise: np.ndarray) -> np.ndarray:
     """Port of BiomeRuleEngine.uniformNoise: noise in [-1,1] -> uniform on (0,1)."""
     x = np.clip((noise + 1.0) * 0.5, 0.0, 1.0)
     return np.clip(np.interp(x, _NOISE_CDF_X, NOISE_CDF), U_EPSILON, 1.0 - U_EPSILON)
-COMPETITION_NOISE_WAVELENGTH = 900.0
+COMPETITION_NOISE_WAVELENGTH = 1800.0  # mirrors BiomeRuleEngine.COMPETITION_NOISE_WAVELENGTH
 
 _U64 = np.uint64
 _MASK64 = np.uint64(0xFFFFFFFFFFFFFFFF)

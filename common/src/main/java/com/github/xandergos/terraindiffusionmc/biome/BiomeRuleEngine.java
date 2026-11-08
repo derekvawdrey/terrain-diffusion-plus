@@ -48,7 +48,7 @@ import java.util.Map;
 public final class BiomeRuleEngine {
 
     /** World-space wavelength of {@link #competitionNoise}'s field, in blocks. */
-    private static final float COMPETITION_NOISE_WAVELENGTH = 900f;
+    private static final float COMPETITION_NOISE_WAVELENGTH = 1800f;
 
     /** Keeps {@code u} off the open interval's endpoints so {@code ln(u)} stays finite. */
     private static final float U_EPSILON = 1e-6f;
@@ -485,6 +485,11 @@ public final class BiomeRuleEngine {
                 continue;
             }
             if (matches == 2) {
+                // A contest: warp the sampling position once for every candidate (see warpX).
+                float wx = warpX(worldX, worldZ);
+                float wz = warpZ(worldX, worldZ);
+                worldX = wx;
+                worldZ = wz;
                 float firstKey = selectionKey(firstIndex, firstRarity, worldX, worldZ);
                 if (firstOverride) {
                     bestOverrideKey = firstKey;
@@ -508,11 +513,33 @@ public final class BiomeRuleEngine {
             }
         }
 
-        if (matches == 0) return defaultIndex;
+        if (matches == 0) {
+            {
+                // Diagnostics: a thinned sample of first-pass misses (a bare-slope pass may still
+                // claim the pixel afterwards; BiomeClassifier counts true fallbacks).
+                if (CAPTURE_HOLES && (HOLE_COUNTER.incrementAndGet() % 499) == 1 && HOLE_SAMPLES.size() < 4000) {
+                    float[] row = new float[VARIABLE_COUNT + 1];
+                    for (int v = 0; v < VARIABLE_COUNT; v++) {
+                        row[v] = Float.isNaN(scratch.climateValues[v]) ? (scratch.climateFlags[v] ? 1f : 0f) : scratch.climateValues[v];
+                    }
+                    row[VARIABLE_COUNT] = zoneId;
+                    HOLE_SAMPLES.add(row);
+                }
+            }
+            return defaultIndex;
+        }
         if (matches == 1) return firstIndex;
         if (overrideWinner >= 0) return overrideWinner;
         return winner;
     }
+
+    /** {@code -Dtd.biomeHoles=true}: keep a thinned sample of no-match pixels' variables. */
+    private static final boolean CAPTURE_HOLES = Boolean.getBoolean("td.biomeHoles");
+    public static final java.util.Queue<float[]> HOLE_SAMPLES = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final java.util.concurrent.atomic.AtomicLong HOLE_COUNTER = new java.util.concurrent.atomic.AtomicLong();
+
+
+
 
     /**
      * Efraimidis-Spirakis key {@code ln(u) / w}. {@code ln(u)} is negative, so a larger weight
@@ -551,6 +578,30 @@ public final class BiomeRuleEngine {
      * package doesn't need to depend on {@code pipeline}; same single-octave/smoothstep
      * construction as the value noise in {@code hydrology.FluvialRiverNetwork}.
      */
+    /**
+     * Domain warp applied to the competition field's sampling position, shared by every
+     * candidate at a pixel. The field is bilinear value noise on a 900-block lattice, and the
+     * argmax boundary between two such fields is piecewise straight inside each lattice cell, so
+     * contested biomes met along ruler-straight segments and parallelograms that cut across
+     * ridges and valleys (flagged by an independent review of the rendered maps). Warping the
+     * coordinate bends those boundaries without changing the field's value distribution, so
+     * {@link #NOISE_CDF} -- and therefore every biome's authored share -- stays exact.
+     */
+    private static final float WARP_LARGE_BLOCKS = 1200f;
+    private static final float WARP_LARGE_AMPLITUDE = 660f;
+    private static final float WARP_SMALL_BLOCKS = 340f;
+    private static final float WARP_SMALL_AMPLITUDE = 140f;
+
+    private static float warpX(float worldX, float worldZ) {
+        return worldX + WARP_LARGE_AMPLITUDE * valueNoise(0x5A170001, worldX / WARP_LARGE_BLOCKS, worldZ / WARP_LARGE_BLOCKS)
+                + WARP_SMALL_AMPLITUDE * valueNoise(0x5A170003, worldX / WARP_SMALL_BLOCKS, worldZ / WARP_SMALL_BLOCKS);
+    }
+
+    private static float warpZ(float worldX, float worldZ) {
+        return worldZ + WARP_LARGE_AMPLITUDE * valueNoise(0x5A170002, worldX / WARP_LARGE_BLOCKS, worldZ / WARP_LARGE_BLOCKS)
+                + WARP_SMALL_AMPLITUDE * valueNoise(0x5A170004, worldX / WARP_SMALL_BLOCKS, worldZ / WARP_SMALL_BLOCKS);
+    }
+
     private static float competitionNoise(short biomeIndex, float worldX, float worldZ) {
         return valueNoise(biomeIndex, worldX / COMPETITION_NOISE_WAVELENGTH, worldZ / COMPETITION_NOISE_WAVELENGTH);
     }

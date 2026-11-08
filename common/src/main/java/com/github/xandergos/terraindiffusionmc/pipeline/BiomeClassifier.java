@@ -31,6 +31,21 @@ public final class BiomeClassifier {
     private static final BiomeRuleEngine ENGINE = new BiomeRuleEngine(REGISTRY);
 
     /**
+     * Pixels per zone that no rule claimed, not even the bare-slope pass, and so got the catalog
+     * default (plains). Diagnostics for the benchmarks: any count here is a hole in the rules.
+     */
+    public static String describeRuleFallbacks() {
+        StringBuilder out = new StringBuilder();
+        for (String name : new String[]{"ocean", "beach", "mountain", "lowland"}) {
+            int id = ENGINE.zoneId(name);
+            if (id < 0 || id >= FALLBACKS.length) continue;
+            long count = FALLBACKS[id].sum();
+            if (count > 0) out.append(name).append('=').append(count).append(' ');
+        }
+        return out.length() == 0 ? "none" : out.toString().trim();
+    }
+
+    /**
      * The two registry predicates the smoothing passes ask about, flattened to arrays.
      *
      * <p>Each smoothing pass asks {@code isHardBoundary}/{@code isBlendableLandBiome} once per
@@ -128,7 +143,10 @@ public final class BiomeClassifier {
      * @param climate    climate data (5, H, W) row-major or null
      * @param i0         top-left row in world space (for noise sampling)
      * @param j0         top-left col in world space
-     * @param elevPadded elevation with 1-pixel padding, (H+2, W+2) row-major
+     * @param elevPadded elevation with a border of {@code b >= 1} pixels on every side,
+     *                   (H+2b, W+2b) row-major; {@code b = }{@link #SLOPE_INPUT_BORDER} lets the
+     *                   landform slope see real neighbouring terrain, so it agrees across tile
+     *                   seams (a thinner border clamps at the edge)
      * @param H          height
      * @param W          width
      * @param pixelSizeM physical size of one pixel in meters
@@ -145,7 +163,9 @@ public final class BiomeClassifier {
             return out;
         }
 
-        float[] slopeRatio = computeSlopeRatio(elevPadded, H, W, pixelSizeM);
+        float[][] slopes = landformAndRawSlope(elevPadded, H, W, pixelSizeM);
+        float[] slopeRatio = slopes[0];
+        float[] rawSlope = slopes[1];
         long tSlope = System.nanoTime();
 
         // Zone names resolve to rule-array indexes once per region instead of once per pixel.
@@ -177,7 +197,8 @@ public final class BiomeClassifier {
                 // engine's deferred sampler and is evaluated only for the pixels that ask.
                 float regionNoise = Float.NaN;
 
-                boolean coastline = isCoastlineCandidate(elev, H, W, r, c, elev[idx], slopeRatio[idx]);
+                // Beaches are a block-scale shoreline property, so they keep the raw slope.
+                boolean coastline = isCoastlineCandidate(elev, H, W, r, c, elev[idx], rawSlope[idx]);
                 out[idx] = classifyPixel(elev[idx], climate, H, W, idx, tempNoise,
                         precipNoiseFactor, snowNoise, variantNoise, regionNoise,
                         slopeRatio[idx], coastline,
@@ -364,6 +385,8 @@ public final class BiomeClassifier {
                 default -> Float.NaN;
             };
 
+
+
     private static short classifyPixel(float elevation, float[] climate, int H, int W, int idx,
                                         float tempNoise, float precipNoiseFactor, float snowNoise,
                                         float variantNoise, float regionNoise,
@@ -383,11 +406,27 @@ public final class BiomeClassifier {
         scratch.deferNoise(RARE_NOISE_SAMPLER, worldX, worldZ, RARE_NOISE_FIELDS);
 
         short defaultIndex = REGISTRY.defaultBiomeIndex();
-        short biome = ENGINE.select(zones.of(sample, coastline), scratch, defaultIndex, worldX, worldZ);
+        int zone = zones.of(sample, coastline);
+        // NO_BIOME as the default lets a pixel the zone misses still be claimed by the bare-slope
+        // pass (rock faces) before it falls back, so the fallback count below is exact.
+        short biome = ENGINE.select(zone, scratch, NO_BIOME, worldX, worldZ);
         if (sample.bareSlope() && !sample.ocean() && !sample.mountain()) {
             biome = ENGINE.select(zones.bareSlope, scratch, biome, worldX, worldZ);
         }
+        if (biome == NO_BIOME) {
+            if (zone >= 0 && zone < FALLBACKS.length) FALLBACKS[zone].increment();
+            return defaultIndex;
+        }
         return biome;
+    }
+
+    private static final short NO_BIOME = -1;
+    private static final java.util.concurrent.atomic.LongAdder[] FALLBACKS = newCounters(16);
+
+    private static java.util.concurrent.atomic.LongAdder[] newCounters(int n) {
+        java.util.concurrent.atomic.LongAdder[] counters = new java.util.concurrent.atomic.LongAdder[n];
+        for (int i = 0; i < n; i++) counters[i] = new java.util.concurrent.atomic.LongAdder();
+        return counters;
     }
 
     /**
@@ -623,6 +662,66 @@ public final class BiomeClassifier {
                 && (deepWaterCount >= 2 || waterCount >= 18);
     }
 
+    /**
+     * Radius, in pixels (blocks), of the box filter that turns per-block slope into landform
+     * slope for the biome rules (applied {@link #SLOPE_SMOOTHING_PASSES} times).
+     *
+     * <p>Per-block slope is dominated by the elevation detail noise (up to ~85 m of dither on
+     * steep ground at scale 2) and by the model's own fine relief, and several rules and the
+     * tree-cover classes switch on slope thresholds (0.62 medium, ~0.7-1.2 bare). Fed raw, they
+     * flipped back and forth block by block: on a real land tile 33.9% of quart cells bordered a
+     * different biome, and most accent biomes existed only as single-quart confetti. Slope over
+     * a ~20-block Gaussian-like window is the slope of the landform -- a mountainside, a cliff band -- which is
+     * what those rules mean; measured edge share drops to ~16% with the same biome mix. Block
+     * scale rock and snow detail still comes from the surface rules, which read real steepness.
+     */
+    static final int SLOPE_SMOOTHING_RADIUS = 6;
+    /**
+     * Box passes in the slope filter. Three passes approximate a Gaussian (sigma ~6.5 blocks, the
+     * same width the single radius-10 box had). One box pass is not isotropic: it turns every
+     * slope feature into a square plateau, and the thresholds on it traced rectangles and
+     * parallelograms across the landscape (found by an independent map review).
+     */
+    static final int SLOPE_SMOOTHING_PASSES = 3;
+
+
+    /** Elevation border {@link #classify} wants on each side: the Sobel ring plus the filter. */
+    public static final int SLOPE_INPUT_BORDER = SLOPE_SMOOTHING_RADIUS * SLOPE_SMOOTHING_PASSES + 1;
+
+
+
+    /**
+     * Returns {landform slope, raw slope}, each (H, W). The raw slope is the 3x3 Sobel slope of
+     * the central pixels; the landform slope is the box-filtered Sobel slope, filtered over as
+     * much of the supplied border as exists (clamped beyond it).
+     */
+    static float[][] landformAndRawSlope(float[] elevPadded, int H, int W, float pixelSizeM) {
+        int border = inferBorder(elevPadded.length, H, W);
+        int ring = border - 1;                       // slope pixels available outside the core
+        int SH = H + 2 * ring, SW = W + 2 * ring;
+        float[] wide = computeSlopeRatio(elevPadded, SH, SW, pixelSizeM);
+        float[] raw = new float[H * W];
+        for (int r = 0; r < H; r++) System.arraycopy(wide, (r + ring) * SW + ring, raw, r * W, W);
+        float[] blurred = wide;
+        for (int pass = 0; pass < SLOPE_SMOOTHING_PASSES; pass++) {
+            blurred = boxBlur(blurred, SH, SW, SLOPE_SMOOTHING_RADIUS);
+        }
+        float[] landform = new float[H * W];
+        for (int r = 0; r < H; r++) System.arraycopy(blurred, (r + ring) * SW + ring, landform, r * W, W);
+
+        return new float[][]{landform, raw};
+    }
+
+    private static int inferBorder(int paddedLength, int H, int W) {
+        for (int b = 1; b <= 512; b++) {
+            long len = (long) (H + 2 * b) * (W + 2 * b);
+            if (len == paddedLength) return b;
+            if (len > paddedLength) break;
+        }
+        throw new IllegalArgumentException("padded elevation length " + paddedLength
+                + " does not match a uniform border around " + H + "x" + W);
+    }
+
     private static float[] computeSlopeRatio(float[] elevPadded, int H, int W, float pixelSizeM) {
         float[] slope = new float[H * W];
         int PW = W + 2;
@@ -642,6 +741,44 @@ public final class BiomeClassifier {
             }
         });
         return slope;
+    }
+
+    /**
+     * Separable box filter with edge clamping, as running sums so the cost does not grow with the
+     * radius. Accumulates in double and adds/removes in a fixed order, so it is deterministic.
+     */
+    static float[] boxBlur(float[] src, int H, int W, int radius) {
+        float[] tmp = new float[H * W];
+        float[] out = new float[H * W];
+        double norm = 1.0 / (2 * radius + 1);
+        HydrologyParallel.forEachRow(0, H, W, r -> {
+            int base = r * W;
+            double sum = 0.0;
+            for (int k = -radius; k <= radius; k++) sum += src[base + Math.max(0, Math.min(W - 1, k))];
+            for (int c = 0; c < W; c++) {
+                tmp[base + c] = (float) (sum * norm);
+                sum += src[base + Math.min(W - 1, c + radius + 1)] - src[base + Math.max(0, c - radius)];
+            }
+        });
+        // Vertical pass in column strips so each task walks memory row by row.
+        int strip = 64;
+        int strips = (W + strip - 1) / strip;
+        HydrologyParallel.forEachTask(strips, task -> {
+            int c0 = task * strip, c1 = Math.min(W, c0 + strip);
+            double[] sums = new double[c1 - c0];
+            for (int k = -radius; k <= radius; k++) {
+                int row = Math.max(0, Math.min(H - 1, k)) * W;
+                for (int c = c0; c < c1; c++) sums[c - c0] += tmp[row + c];
+            }
+            for (int r = 0; r < H; r++) {
+                int add = Math.min(H - 1, r + radius + 1) * W, sub = Math.max(0, r - radius) * W;
+                for (int c = c0; c < c1; c++) {
+                    out[r * W + c] = (float) (sums[c - c0] * norm);
+                    sums[c - c0] += tmp[add + c] - tmp[sub + c];
+                }
+            }
+        });
+        return out;
     }
 
     private static float clamp01(float v) {

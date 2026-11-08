@@ -93,6 +93,9 @@ public final class WorldGenBenchmark {
                 coreI0 = row * tileSize;
                 coreJ0 = column * tileSize;
             }
+            // -Dtd.originX/-Dtd.originZ shift the walk, e.g. to map a different region.
+            coreI0 += Integer.getInteger("td.originZ", 0);
+            coreJ0 += Integer.getInteger("td.originX", 0);
             if (!walk && !walk2d) {
                 // Fresh origin and empty caches: nothing from the previous tile can be reused.
                 provider.clearPipelineCaches();
@@ -107,11 +110,23 @@ public final class WorldGenBenchmark {
 
             System.out.printf("Tile %d/%d at (%d, %d): %d ms  [checksum %d]%n",
                     tile + 1, tiles, coreJ0, coreI0, elapsed, checksum(generated));
+            dumpTile(generated, coreJ0, coreI0);
             System.out.print(InferenceStats.format());
             System.out.println();
         }
 
         System.out.printf("Per-tile totals (ms): %s%n", tileMillis);
+        System.out.printf("Biome rule fallbacks (pixels with no matching rule, of %,d): %s%n",
+                (long) tiles * tileSize * tileSize, BiomeClassifier.describeRuleFallbacks());
+        if (!com.github.xandergos.terraindiffusionmc.biome.BiomeRuleEngine.HOLE_SAMPLES.isEmpty()) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            lines.add(java.util.Arrays.toString(com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeCondition.Variable.values()));
+            for (float[] row : com.github.xandergos.terraindiffusionmc.biome.BiomeRuleEngine.HOLE_SAMPLES) {
+                lines.add(java.util.Arrays.toString(row));
+            }
+            java.nio.file.Files.write(java.nio.file.Path.of("biome_holes.txt"), lines);
+            System.out.println("Biome hole samples written to biome_holes.txt (" + (lines.size() - 1) + ")");
+        }
         if (tileMillis.size() > 1) {
             long sum = 0L;
             for (int i = 1; i < tileMillis.size(); i++) sum += tileMillis.get(i);
@@ -237,6 +252,30 @@ public final class WorldGenBenchmark {
             System.out.println("  image written: " + out.getAbsolutePath());
         } catch (java.io.IOException e) {
             System.out.println("  image not written: " + e);
+        }
+    }
+
+    /**
+     * With {@code -Dtd.dumpDir=<dir>}, writes {@code tile-<x>-<z>.bin}: width, height (int32 LE),
+     * then elevation, biome, water surface (int16 LE each) and water mask (uint8), so two builds
+     * can be compared cell by cell when their checksums are expected to differ.
+     */
+    private static void dumpTile(HydrologyProvider.HydrologyTile tile, int blockX, int blockZ) {
+        String dir = System.getProperty("td.dumpDir");
+        if (dir == null) return;
+        int n = tile.width * tile.height;
+        java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate(8 + n * 7).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        out.putInt(tile.width).putInt(tile.height);
+        for (short v : tile.adjustedElevation) out.putShort(v);
+        for (short v : tile.biomeIndexes) out.putShort(v);
+        for (short v : tile.waterSurface) out.putShort(v);
+        out.put(tile.waterMask);
+        try {
+            java.nio.file.Path path = java.nio.file.Path.of(dir, "tile-" + blockX + "-" + blockZ + ".bin");
+            java.nio.file.Files.createDirectories(path.getParent());
+            java.nio.file.Files.write(path, out.array());
+        } catch (java.io.IOException e) {
+            System.out.println("  dump not written: " + e);
         }
     }
 

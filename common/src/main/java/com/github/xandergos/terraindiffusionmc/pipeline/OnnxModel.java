@@ -54,9 +54,11 @@ public final class OnnxModel implements AutoCloseable {
     private static volatile boolean residencyDowngraded = false;
 
     private final OrtEnvironment env;
-    private final Path sessionModelPath;
-    private final long sessionModelSizeBytes;
+    private Path sessionModelPath;
+    private long sessionModelSizeBytes;
     private final String name;
+    /** Whether this model's session file has float16 convolutions (see {@link OnnxConvHalfPrecision}). */
+    private volatile boolean halfPrecision;
     private OrtSession cpuSession;    // non-null in CPU-only mode
     private volatile OrtSession gpuSession;    // non-null while this model stays resident
 
@@ -81,6 +83,25 @@ public final class OnnxModel implements AutoCloseable {
             this.env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR);
             Path sourceModelPath = modelFilePath.toAbsolutePath().normalize();
             OptimizedModelLoadResult initialOptimizedModelLoadResult = optimizeModelAtRuntime(sourceModelPath, false);
+            OptimizedModelLoadResult halfModel = wantsHalfPrecision(name)
+                    ? halfPrecisionModel(initialOptimizedModelLoadResult) : null;
+            if (halfModel != null) {
+                try {
+                    halfPrecision = true;
+                    initializeModelSession(halfModel.sessionModelPath, halfModel.modelSizeBytes, start);
+                    this.sessionModelPath = halfModel.sessionModelPath;
+                    this.sessionModelSizeBytes = halfModel.modelSizeBytes;
+                    LOG.info("ONNX model '{}' uses float16 convolutions", name);
+                    return;
+                } catch (Exception halfLoadException) {
+                    closeLoadedSessions();
+                    RESIDENT_MODELS.remove(this);
+                    halfPrecision = false;
+                    LOG.warn("Float16 ONNX model '{}' failed to load, using float32: {}",
+                            name, halfLoadException.getMessage());
+                    deleteOptimizedCacheFile(halfModel.sessionModelPath);
+                }
+            }
             OptimizedModelLoadResult loadedModel;
             try {
                 initializeModelSession(initialOptimizedModelLoadResult.sessionModelPath,
@@ -137,6 +158,7 @@ public final class OnnxModel implements AutoCloseable {
             long optimizedModelSizeBytes = Files.size(optimizedModelPath);
             LOG.info("Optimized ONNX model '{}' at runtime ({} KB -> {} KB)",
                     name, sourceModelSizeBytes / 1024, optimizedModelSizeBytes / 1024);
+            pruneStaleOptimizedModels(optimizedModelPath);
             return new OptimizedModelLoadResult(optimizedModelPath, optimizedModelPath, false);
         } catch (Exception optimizationException) {
             try {
@@ -151,6 +173,118 @@ public final class OnnxModel implements AutoCloseable {
             } catch (Exception resultException) {
                 throw new RuntimeException("Failed to resolve ONNX model file for: " + name, resultException);
             }
+        }
+    }
+
+    /** Models whose convolutions may run in float16. The coarse model (20 sampler steps, 0.5 s per
+     *  super-tile) gains nothing worth its extra error. */
+    private static final Set<String> HALF_PRECISION_MODELS = Set.of("base", "decoder");
+    private static volatile Boolean cudaProviderAvailable;
+    /** Set once a build rejects {@code prefer_nhwc}; float16 then runs NCHW (about 10% slower). */
+    private static volatile boolean nhwcUnsupported;
+
+    private static boolean wantsHalfPrecision(String modelName) {
+        if (!HALF_PRECISION_MODELS.contains(modelName)) return false;
+        if ("cpu".equals(TerrainDiffusionConfig.inferenceDevice())) return false;
+        return TerrainDiffusionConfig.inferencePrecision(isCudaProviderAvailable())
+                == TerrainDiffusionConfig.InferencePrecision.FP16_CONV;
+    }
+
+    private static boolean isCudaProviderAvailable() {
+        Boolean known = cudaProviderAvailable;
+        if (known != null) return known;
+        boolean available;
+        try (OrtSession.SessionOptions probe = new OrtSession.SessionOptions();
+             OrtCUDAProviderOptions cudaOpts = new OrtCUDAProviderOptions(0)) {
+            probe.addCUDA(cudaOpts);
+            available = true;
+        } catch (Throwable t) {
+            available = false;
+        }
+        cudaProviderAvailable = available;
+        return available;
+    }
+
+    /**
+     * Derives (once, cached beside the optimized model) a copy whose convolutions are float16.
+     * Returns null -- keep float32 -- when there is no optimized model to derive from or the
+     * rewrite refuses the model.
+     */
+    private OptimizedModelLoadResult halfPrecisionModel(OptimizedModelLoadResult optimized) {
+        if (optimized.optimizedModelPath == null || !optimized.sessionModelPath.equals(optimized.optimizedModelPath)) {
+            return null;
+        }
+        Path fp32Path = optimized.optimizedModelPath;
+        String fileName = fp32Path.getFileName().toString();
+        Path halfPath = fp32Path.resolveSibling(fileName.substring(0, fileName.length() - ".onnx".length()) + "-conv16.onnx");
+        Path temporary = halfPath.resolveSibling(halfPath.getFileName() + ".tmp");
+        try {
+            if (!Files.exists(halfPath)) {
+                long start = System.currentTimeMillis();
+                Files.deleteIfExists(temporary);
+                int converted = OnnxConvHalfPrecision.rewrite(fp32Path, temporary);
+                Files.move(temporary, halfPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                LOG.info("Derived float16-convolution ONNX model '{}' ({} Conv nodes, {} KB) in {} ms",
+                        name, converted, Files.size(halfPath) / 1024, System.currentTimeMillis() - start);
+            }
+            return new OptimizedModelLoadResult(halfPath, halfPath, true);
+        } catch (Exception e) {
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (Exception ignored) {
+                // Best effort cleanup only.
+            }
+            LOG.warn("Float16 rewrite of ONNX model '{}' skipped, using float32: {}", name, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Creates a GPU session; float16 models ask CUDA for NHWC kernels, and a build without them
+     * is remembered and retried in NCHW.
+     */
+    private OrtSession createGpuSession(String modelPathString) throws OrtException {
+        boolean nhwc = halfPrecision && !nhwcUnsupported;
+        try (OrtSession.SessionOptions sessionOptions = new OrtSession.SessionOptions()) {
+            sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+            addGpuProvider(sessionOptions, nhwc);
+            if ("CoreML".equals(resolvedInferenceProvider)) {
+                throw new OrtException("keeping models resident is not supported with CoreML. "
+                        + "Set inference.offload_models=auto or true in terrain-diffusion-mc.properties.");
+            }
+            return env.createSession(modelPathString, sessionOptions);
+        } catch (OrtException e) {
+            String message = e.getMessage();
+            if (!nhwc || message == null || !message.contains("NHWC")) throw e;
+            nhwcUnsupported = true;
+            LOG.info("This ONNX Runtime build has no NHWC kernels; float16 runs in NCHW");
+            return createGpuSession(modelPathString);
+        }
+    }
+
+    /**
+     * Deletes this model's optimized copies left by other ONNX Runtime versions (and their
+     * float16 siblings). Each base copy is about 1 GB and nothing else ever reads them.
+     */
+    private void pruneStaleOptimizedModels(Path current) {
+        String currentName = current.getFileName().toString();
+        String stem = currentName.substring(0, currentName.length() - ".onnx".length());
+        String hashSuffix = stem.substring(stem.lastIndexOf('-'));
+        if (stem.startsWith(name + "-unknown-")) return;
+        try (java.util.stream.Stream<Path> files = Files.list(current.getParent())) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                String fileName = file.getFileName().toString();
+                boolean sameModel = fileName.startsWith(name + "-")
+                        && (fileName.endsWith(hashSuffix + ".onnx") || fileName.endsWith(hashSuffix + "-conv16.onnx"));
+                // "unknown" is what an IDE run (no jar manifest) tags its copy with; a packaged
+                // build and an IDE run sharing a model directory must not delete each other's.
+                if (sameModel && !fileName.startsWith(stem) && !fileName.startsWith(name + "-unknown-")) {
+                    Files.deleteIfExists(file);
+                    LOG.info("Removed stale optimized ONNX model {}", fileName);
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("Could not prune stale optimized models for '{}': {}", name, e.getMessage());
         }
     }
 
@@ -214,15 +348,7 @@ public final class OnnxModel implements AutoCloseable {
     }
 
     private void createResidentSession(String modelPathString) throws OrtException {
-        try (OrtSession.SessionOptions sessionOptions = new OrtSession.SessionOptions()) {
-            sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-            addGpuProvider(sessionOptions);
-            if ("CoreML".equals(resolvedInferenceProvider)) {
-                throw new OrtException("keeping models resident is not supported with CoreML. "
-                        + "Set inference.offload_models=auto or true in terrain-diffusion-mc.properties.");
-            }
-            this.gpuSession = env.createSession(modelPathString, sessionOptions);
-        }
+        this.gpuSession = createGpuSession(modelPathString);
         RESIDENT_MODELS.add(this);
     }
 
@@ -397,10 +523,8 @@ public final class OnnxModel implements AutoCloseable {
             gpuSlotHolder = null;
         }
 
-        try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
-            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-            addGpuProvider(opts);
-            activeGpuSession = env.createSession(sessionModelPath.toAbsolutePath().toString(), opts);
+        try {
+            activeGpuSession = createGpuSession(sessionModelPath.toAbsolutePath().toString());
             gpuSlotHolder = this;
             InferenceStats.recordSessionCreate(name, System.nanoTime() - start);
             LOG.debug("GPU session ready for '{}' from file ({} KB)", name, sessionModelSizeBytes / 1024);
@@ -409,7 +533,7 @@ public final class OnnxModel implements AutoCloseable {
         }
     }
 
-    private static void addGpuProvider(OrtSession.SessionOptions opts) throws OrtException {
+    private static void addGpuProvider(OrtSession.SessionOptions opts, boolean preferNhwc) throws OrtException {
         boolean gpuRequired = "gpu".equals(TerrainDiffusionConfig.inferenceDevice());
         boolean added = false;
 
@@ -419,6 +543,9 @@ public final class OnnxModel implements AutoCloseable {
             // Heuristic: fast startup, no exhaustive benchmarking, workspace-efficient.
             cudaOpts.add("cudnn_conv_algo_search", "HEURISTIC");
             cudaOpts.add("do_copy_in_default_stream", "1");
+            // NHWC is what lets cuDNN put float16 convolutions on tensor cores without a
+            // transpose per layer. float32 models stay NCHW: NHWC changes their bits for nothing.
+            if (preferNhwc) cudaOpts.add("prefer_nhwc", "1");
             opts.addCUDA(cudaOpts);
             added = true;
             setResolvedProviderOnce("CUDA");

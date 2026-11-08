@@ -20,7 +20,20 @@ public final class FluvialRiverNetwork {
     private static final Logger LOG = LoggerFactory.getLogger(FluvialRiverNetwork.class);
     private static final float SEA_LEVEL_METERS = 0.0f;
     private static final float MIN_VISIBLE_FLOW = 0.18f;
+    /** Channel geometry reference load: widths and load shares are measured against it. */
     private static final float RILL_FLOW = 0.16f;
+    /**
+     * Load (effective km2 of runoff) at which a channel becomes visible, before the regional and
+     * precipitation gates. 0.16 drew a channel in
+     * nearly every gully, with heads close to the ridgelines -- river biome covered ~17% of land and
+     * coastal plains turned into combs of parallel channels (independent map review). Raising it keeps
+     * every trunk and the larger tributaries and drops the headwater comb; a second review still
+     * found a channel in most folds of the land at 0.48; 1.6 (the user's choice, roughly half the
+     * channels of 0.8) keeps the larger rivers only.
+     */
+    private static final float VISIBLE_CHANNEL_FLOW = 1.6f;
+    /** A visible river continues downstream while its load stays above this share of the threshold. */
+    private static final float RIVER_SUSTAIN_FRACTION = 0.3f;
     private static final float LAKE_MIN_DEPTH_M = 0.75f;
     // A standing body that is small, shallow and not river-fed is a puddle, not a lake.
     private static final float LAKE_PUDDLE_AREA_M2 = 135_000.0f;
@@ -148,6 +161,21 @@ public final class FluvialRiverNetwork {
                                       int height, int width, float pixelSizeM,
                                       boolean blockSourcesBelowElevation, float minimumSourceElevationM,
                                       BoundaryInflowResolver boundaryInflowResolver, float[] smoothElevation) {
+        return build(seed, i0, j0, elevation, climate, height, width, pixelSizeM, blockSourcesBelowElevation,
+                minimumSourceElevationM, boundaryInflowResolver, smoothElevation, -1);
+    }
+
+    /**
+     * As above, for a window that is one canonical hydrology tile's core plus {@code tileHalo}
+     * on every side (square cores of {@code width - 2 * tileHalo}). With it, standing water is
+     * kept only where every tile that shows it computes it identically; see
+     * {@link #seamSafeLakes}. A negative halo disables that rule.
+     */
+    public static RiverTopology build(long seed, int i0, int j0, float[] elevation, float[] climate,
+                                      int height, int width, float pixelSizeM,
+                                      boolean blockSourcesBelowElevation, float minimumSourceElevationM,
+                                      BoundaryInflowResolver boundaryInflowResolver, float[] smoothElevation,
+                                      int tileHalo) {
         int n = Math.multiplyExact(height, width);
         if (elevation.length != n) {
             throw new IllegalArgumentException("elevation length does not match grid shape");
@@ -171,6 +199,16 @@ public final class FluvialRiverNetwork {
         long t2 = System.nanoTime();
         boolean[] visible = selectVisibleNetwork(elevation, climate, accumulation, flood.downstream, flood.order,
                 flood.orderSize, height, width, i0, j0, blockSourcesBelowElevation, minimumSourceElevationM);
+        WaterBodies bodies = groupWaterBodies(elevation, flood.filledSurface, accumulation,
+                flood.downstream, flood.order, flood.orderSize);
+        boolean[] seamSafe = seamSafeLakes(bodies, height, width, tileHalo);
+        // A basin left dry by the seam rule must not be drawn as river either: its floor is the
+        // flood's flat fill surface, and channels routed across a flat come out as straight,
+        // parallel bands. Rivers end at its rim; the outflow carries on from the spill point.
+        HydrologyParallel.forEachIndex(0, n, idx -> {
+            int body = bodies.bodyOf[idx];
+            if (body >= 0 && !seamSafe[body]) visible[idx] = false;
+        });
         long t3 = System.nanoTime();
 
         float[] profile = new float[n];
@@ -179,8 +217,8 @@ public final class FluvialRiverNetwork {
         float[] waterSurface = new float[n];
         Arrays.fill(waterSurface, Float.NaN);
 
-        rasterizeLakes(elevation, flood.filledSurface, accumulation, flood.downstream, flood.order,
-                flood.orderSize, lake, load, waterSurface, height, width, pixelSizeM);
+        rasterizeLakes(elevation, flood.filledSurface, bodies, seamSafe,
+                lake, load, waterSurface, height, width, pixelSizeM);
         long t4 = System.nanoTime();
         float[] valleyInfluence = new float[n];
         float[] depthBoost = new float[n];
@@ -378,6 +416,7 @@ public final class FluvialRiverNetwork {
                                                    boolean blockLowSources, float minimumSourceElevationM) {
         int n = elevation.length;
         boolean[] candidate = new boolean[n];
+        boolean[] sustained = new boolean[n];
         boolean[] hasCandidateUpstream = new boolean[n];
         RiverDensityField density = RiverDensityField.build(i0, j0, height, width);
         boolean hasClimate = climate != null && climate.length >= 4 * n;
@@ -385,9 +424,21 @@ public final class FluvialRiverNetwork {
             int r = idx / width;
             int c = idx - r * width;
             float precipDensity = hasClimate ? precipitationDensity(climate[2 * n + idx]) : 1.0f;
-            float threshold = RILL_FLOW / (density.sample(r, c) * precipDensity);
-            candidate[idx] = elevation[idx] > SEA_LEVEL_METERS && accumulation[idx] >= threshold;
+            float threshold = VISIBLE_CHANNEL_FLOW / (density.sample(r, c) * precipDensity);
+            boolean land = elevation[idx] > SEA_LEVEL_METERS;
+            candidate[idx] = land && accumulation[idx] >= threshold;
+            sustained[idx] = land && accumulation[idx] >= threshold * RIVER_SUSTAIN_FRACTION;
         });
+        // Accumulation only grows downstream, so a river could only vanish mid-course because the
+        // threshold itself varies in space (drier ground, a thinner region). Rivers do not do that:
+        // once a channel is visible it carries on downstream for as long as its load stays above a
+        // fraction of the local threshold.
+        for (int oi = orderSize - 1; oi >= 0; oi--) {
+            int idx = order[oi];
+            if (!candidate[idx]) continue;
+            int down = downstream[idx];
+            if (down >= 0 && !candidate[down] && sustained[down]) candidate[down] = true;
+        }
         HydrologyParallel.forEachIndex(0, n, idx -> {
             if (candidate[idx] && downstream[idx] >= 0) {
                 // Concurrent writes are idempotent: every writer stores the same true value.
@@ -428,12 +479,10 @@ public final class FluvialRiverNetwork {
      * that made the band full-depth water and left the rest of the lake at 0.35x depth or, in
      * margins shallower than {@code 3 m}, dropped it from the water mask entirely.
      */
-    private static void rasterizeLakes(float[] elevation, float[] filledSurface, float[] accumulation,
-                                       int[] downstream, int[] order, int orderSize,
+    private static void rasterizeLakes(float[] elevation, float[] filledSurface,
+                                       WaterBodies bodies, boolean[] seamSafe,
                                        float[] lake, float[] load, float[] waterSurface,
                                        int height, int width, float pixelSizeM) {
-        WaterBodies bodies = groupWaterBodies(elevation, filledSurface, accumulation,
-                downstream, order, orderSize);
         float metres = Math.max(1.0f, pixelSizeM);
         float cellAreaM2 = metres * metres;
         int bodyCount = bodies.maxDepth.length;
@@ -444,6 +493,7 @@ public final class FluvialRiverNetwork {
             float flowGate = clamp01(bodies.throughflow[body] / MIN_VISIBLE_FLOW);
             float maxDepth = bodies.maxDepth[body];
             if (flowGate <= 0.05f && maxDepth < 3.0f) continue;
+            if (!seamSafe[body]) continue;
             // Small, shallow and not river-fed: a puddle the fill found, not a lake.
             if (flowGate <= LAKE_PUDDLE_FLOW_GATE && maxDepth < LAKE_PUDDLE_DEPTH_M
                     && bodies.cellCount[body] * cellAreaM2 < LAKE_PUDDLE_AREA_M2) continue;
@@ -518,6 +568,74 @@ public final class FluvialRiverNetwork {
      * @param maxDepth   per body: its deepest point
      */
     private record WaterBodies(int[] bodyOf, float[] throughflow, float[] maxDepth, int[] cellCount) {}
+
+    /**
+     * Which water bodies every tile that shows them would draw identically.
+     *
+     * <p>Each canonical tile floods only its own analysis window (core plus halo), and the window
+     * border is an outlet. A basin that reaches further than the halo across a tile seam is
+     * therefore complete in one tile -- which fills it -- and cut open by the window edge in the
+     * other -- which drains it. The result was large lakes ending in a dead-straight line on the
+     * seam, the most visible seam artifact left (the worst seam segments on a 16k-block map were
+     * all of this kind).
+     *
+     * <p>If a body lies strictly inside a tile's window, that tile computes the same body at the
+     * same level: any lower way out would need submerged cells reaching its border. So a body is
+     * kept only if it lies strictly inside the window of every tile whose core its bounding box
+     * touches. Every tile that sees the whole basin computes the same body, bounding box and
+     * verdict, and a tile that cannot see it has no lake there anyway, so both sides of a seam
+     * always agree. The price is that basins straddling a seam deeper than the halo stay dry.
+     */
+    private static final boolean LOG_DROPPED_LAKES = Boolean.getBoolean("td.logDroppedLakes");
+
+    private static boolean[] seamSafeLakes(WaterBodies bodies, int height, int width, int halo) {
+        int bodyCount = bodies.maxDepth.length;
+        boolean[] safe = new boolean[bodyCount];
+        Arrays.fill(safe, true);
+        int tileH = height - 2 * halo, tileW = width - 2 * halo;
+        if (halo <= 0 || tileH <= 0 || tileW <= 0 || bodyCount == 0) return safe;
+        int[] minR = new int[bodyCount], maxR = new int[bodyCount], minC = new int[bodyCount], maxC = new int[bodyCount];
+        Arrays.fill(minR, Integer.MAX_VALUE);
+        Arrays.fill(minC, Integer.MAX_VALUE);
+        Arrays.fill(maxR, Integer.MIN_VALUE);
+        Arrays.fill(maxC, Integer.MIN_VALUE);
+        int[] bodyOf = bodies.bodyOf;
+        for (int idx = 0; idx < bodyOf.length; idx++) {
+            int b = bodyOf[idx];
+            if (b < 0) continue;
+            int r = idx / width, c = idx - r * width;
+            if (r < minR[b]) minR[b] = r;
+            if (r > maxR[b]) maxR[b] = r;
+            if (c < minC[b]) minC[b] = c;
+            if (c > maxC[b]) maxC[b] = c;
+        }
+        for (int b = 0; b < bodyCount; b++) {
+            for (int ti = -1; ti <= 1 && safe[b]; ti++) {
+                // Core rows of tile ti, in this window's coordinates.
+                int coreR0 = halo + ti * tileH, coreR1 = coreR0 + tileH;
+                if (maxR[b] < coreR0 || minR[b] >= coreR1) continue;
+                for (int tj = -1; tj <= 1; tj++) {
+                    int coreC0 = halo + tj * tileW, coreC1 = coreC0 + tileW;
+                    if (maxC[b] < coreC0 || minC[b] >= coreC1) continue;
+                    // That tile's window is its core grown by the halo; keep a cell's margin from
+                    // its border so the rim it spills over is inside it too.
+                    boolean inside = minR[b] >= coreR0 - halo + 2 && maxR[b] <= coreR1 + halo - 3
+                            && minC[b] >= coreC0 - halo + 2 && maxC[b] <= coreC1 + halo - 3;
+                    if (!inside) {
+                        safe[b] = false;
+                        if (LOG_DROPPED_LAKES && bodies.cellCount[b] > 2000) {
+                            int need = Math.max(Math.max(coreR0 + 2 - minR[b], maxR[b] + 3 - coreR1),
+                                    Math.max(coreC0 + 2 - minC[b], maxC[b] + 3 - coreC1));
+                            LOG.info("seam-unsafe lake: {} cells, max depth {} m, needs halo {}",
+                                    bodies.cellCount[b], bodies.maxDepth[b], need);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return safe;
+    }
 
     /**
      * Groups submerged cells into water bodies in two linear passes over the flood order, with no
@@ -1682,10 +1800,30 @@ public final class FluvialRiverNetwork {
      * mid-channel. Fast costs nothing for that correctness -- 0.53s against parallel's 0.41s on a
      * 2304x2304 window, against ~23s for the whole tile.</p>
      */
+    /**
+     * {@code -Dtd.floodCheck=true}: also run the sequential flood and compare every output array
+     * with the reconstruction, logging any difference. For validation runs only (doubles the cost).
+     */
+    private static final boolean FLOOD_CHECK = Boolean.getBoolean("td.floodCheck");
+    /** {@code -Dtd.sequentialFlood=true} forces the heap flood (for A/B timing). */
+    private static final boolean FORCE_SEQUENTIAL_FLOOD = Boolean.getBoolean("td.sequentialFlood");
+
     static PriorityFlood runDrainage(float[] elevation, int height, int width) {
         long t0 = System.nanoTime();
-        PriorityFlood flood = runPriorityFloodFast(elevation, height, width);
+        // Same filled surface, downstream links and pop order as runPriorityFloodFast, bit for
+        // bit (see FloodReconstruction); null only for NaN elevations.
+        PriorityFlood flood = FORCE_SEQUENTIAL_FLOOD ? null
+                : FloodReconstruction.run(elevation, height, width, SEA_LEVEL_METERS);
+        if (flood == null) flood = runPriorityFloodFast(elevation, height, width);
         long t1 = System.nanoTime();
+        if (FLOOD_CHECK && !FORCE_SEQUENTIAL_FLOOD) {
+            String difference = FloodReconstructionCheck.compare(runPriorityFloodFast(elevation, height, width), flood);
+            if (difference != null) {
+                LOG.error("Flood reconstruction differs from the sequential flood: {}", difference);
+            } else {
+                LOG.info("Flood reconstruction matches the sequential flood exactly (n={})", elevation.length);
+            }
+        }
         resolveFlatDrainage(elevation, flood, height, width);
         long t2 = System.nanoTime();
         LOG.info("FluvialRiverNetwork.runDrainage n={} phases (ms): flood={} flatDrainage={}",

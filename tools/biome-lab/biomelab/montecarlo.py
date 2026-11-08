@@ -24,7 +24,7 @@ NOISE_FIELD_WAVELENGTH = {
     "clearingNoise": 260.0,
     "flowerNoise": 220.0,
 }
-COMPETITION_NOISE_WAVELENGTH = 900.0
+COMPETITION_NOISE_WAVELENGTH = 1800.0  # mirrors BiomeRuleEngine.COMPETITION_NOISE_WAVELENGTH
 
 
 def assign_zones(samples: ClimateSamples) -> np.ndarray:

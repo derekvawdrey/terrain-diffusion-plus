@@ -294,6 +294,20 @@ inference.offload_models=auto
 # This changes generated terrain, so pick it before creating a world and keep it.
 inference.window_overlap=full
 
+# Precision of the base and decoder models' convolutions. "auto" (default) runs them in
+# float16 on the CUDA build -- about 1.6x faster terrain inference, with terrain the same to
+# within rounding (mean elevation difference under 0.1 block) -- and float32 elsewhere.
+# "fp32" forces float32, "fp16" asks for float16 on any GPU. The float16 model is derived
+# once from the downloaded one and cached next to it. Keep it the same for a world.
+inference.precision=auto
+
+# How far past its own edges each 2048-block hydrology tile looks when routing rivers and
+# filling lakes. A lake is only drawn when every tile it reaches sees its whole basin, so a
+# basin reaching further than this across a tile edge stays dry instead of ending in a
+# straight line. 384 keeps most large lakes; 128 (older default) is ~25% faster per tile.
+# Changes the river network, so pick it before creating a world and keep it.
+hydrology.analysis_halo=384
+
 # Validate SHA-256 for pre-existing files in .minecraft/terrain-diffusion-models.
 # Set to false if you want to provide custom models/config files without hash checks.
 validate_model=true

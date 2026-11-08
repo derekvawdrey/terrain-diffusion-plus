@@ -7,21 +7,21 @@ Fast validators only (no Monte Carlo, no --pipeline-data needed), against the re
 catalog:
 
     python3 tools/biome-lab/run.py \\
-        --catalog common/src/main/resources/biome_catalog.json \\
+        --catalog versions/1.21.1/common/src/main/resources/biome_catalog.json \\
         --validate-only
 
 Same, against a live instance config:
 
     python3 tools/biome-lab/run.py \\
-        --catalog ~/.local/share/PrismLauncher/instances/1.21.1/minecraft/config/terrain-diffusion-mc/biome_catalog.json \\
+        --catalog ~/.local/share/PrismLauncher/instances/JapanCraft/minecraft/config/terrain-diffusion-mc/biome_catalog.json \\
         --validate-only
 
 Full run (validators + Monte Carlo + report), against the live instance config and real climate
 data:
 
     python3 tools/biome-lab/run.py \\
-        --catalog ~/.local/share/PrismLauncher/instances/1.21.1/minecraft/config/terrain-diffusion-mc/biome_catalog.json \\
-        --pipeline-data ~/.local/share/PrismLauncher/instances/1.21.1/minecraft/terrain-diffusion-models/pipeline_data.json \\
+        --catalog ~/.local/share/PrismLauncher/instances/JapanCraft/minecraft/config/terrain-diffusion-mc/biome_catalog.json \\
+        --pipeline-data ~/.local/share/PrismLauncher/instances/JapanCraft/minecraft/terrain-diffusion-models/pipeline_data.json \\
         --min-samples 1000000 \\
         --report biome_lab_report.md
 

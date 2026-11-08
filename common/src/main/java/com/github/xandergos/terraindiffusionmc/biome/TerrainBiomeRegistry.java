@@ -25,13 +25,22 @@ import java.util.Map;
  * exposes the same API surface as the legacy {@code TerrainBiomeCatalog},
  * plus programmatic registration for mod integration.
  *
- * <p>The JSON file is loaded from the classpath resource
- * {@code /biome_catalog.json}. At runtime, mod authors can add or override
+ * <p>The bundled catalog is the classpath resource {@code /biome_catalog.json} (the vanilla
+ * biomes) plus one overlay resource per optional mod integration, see
+ * {@link #OVERLAY_RESOURCE_PATHS}. At runtime, mod authors can add or override
  * biomes via {@link #register(TerrainBiomeSettlement)} before calling
  * {@link #rebuild()}.</p>
  */
 public final class TerrainBiomeRegistry {
     private static final String RESOURCE_PATH = "/biome_catalog.json";
+    /**
+     * Optional-mod catalogs appended after {@link #RESOURCE_PATH}. Every entry in an overlay
+     * carries the {@code requiredMods} gate for its mod, so the files are always read and
+     * {@link #build()} decides what is active: reading them unconditionally keeps their indices
+     * declared even when the mod is absent, which is what keeps cached terrain generated with the
+     * mod installed from indexing past the scratch arrays after the mod is removed.
+     */
+    private static final List<String> OVERLAY_RESOURCE_PATHS = List.of("/biome_catalog_BoP.json");
     private static final String CONFIG_FILE_NAME = "biome_catalog.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type LIST_TYPE = new TypeToken<List<TerrainBiomeSettlement>>() {}.getType();
@@ -87,20 +96,30 @@ public final class TerrainBiomeRegistry {
         // Read straight from the stream: the catalog normally lives inside the mod jar, whose
         // "jar:file:...!/biome_catalog.json" URI Path.of(URI) rejects outright. Going through a
         // Path only ever worked in dev runs, where resources sit unpacked on disk.
-        try (java.io.InputStream is = TerrainBiomeRegistry.class.getResourceAsStream(RESOURCE_PATH)) {
-            if (is == null) {
-                System.err.println("biome_catalog.json not found on classpath - biome classification will be empty");
-                return;
-            }
+        if (!loadResource(RESOURCE_PATH)) {
+            System.err.println("biome_catalog.json not found on classpath - biome classification will be empty");
+            return;
+        }
+        for (String overlay : OVERLAY_RESOURCE_PATHS) {
+            loadResource(overlay);
+        }
+    }
+
+    /** Appends one classpath catalog to {@link #settlements}; false if the resource is absent. */
+    private boolean loadResource(String resourcePath) {
+        try (java.io.InputStream is = TerrainBiomeRegistry.class.getResourceAsStream(resourcePath)) {
+            if (is == null) return false;
             try (Reader reader = new java.io.InputStreamReader(is, StandardCharsets.UTF_8)) {
                 List<TerrainBiomeSettlement> loaded = GSON.fromJson(reader, LIST_TYPE);
                 if (loaded != null) {
                     settlements.addAll(loaded);
                 }
             }
+            return true;
         } catch (Exception e) {
-            System.err.println("Failed to load biome_catalog.json: " + e.getMessage());
+            System.err.println("Failed to load " + resourcePath + ": " + e.getMessage());
             e.printStackTrace();
+            return true;
         }
     }
 

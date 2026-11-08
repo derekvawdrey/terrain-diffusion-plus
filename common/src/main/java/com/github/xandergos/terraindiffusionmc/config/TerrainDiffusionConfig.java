@@ -45,13 +45,6 @@ public final class TerrainDiffusionConfig {
     private static final int DEFAULT_SNOW_MAX_LAYERS_OVER_VEGETATION = 6;
     private static final boolean DEFAULT_MOUNTAIN_CAVERNS = true;
     private static final float DEFAULT_MOUNTAIN_CAVERN_CHANCE_PERCENT = 30f;
-    /**
-     * Whole world by default: Sengoku Jidai rethemes the 64 vanilla biomes globally, so confining
-     * its own 15 biomes to a sub-region would read as an inconsistency (Japanese-looking forests
-     * everywhere, hot springs only in one corner) rather than as a region.
-     */
-    private static final float DEFAULT_JAPAN_REGION_SHARE = 1.0f;
-    private static final boolean DEFAULT_SENGOKU_SURFACE_RULES = true;
     private static final boolean DEFAULT_WARM_MOUNTAINS_ENABLED = true;
     /** C per km the warm-mountain belts ease the lapse rate towards; -6.5 is the normal rate. */
     private static final float DEFAULT_WARM_MOUNTAIN_LAPSE_C_PER_KM = -1.5f;
@@ -458,26 +451,6 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
-     * Whether to give diffusion terrain Sengoku Jidai's ground blocks by copying its loaded
-     * surface rule onto our noise settings at server load. Ignored unless that mod is installed.
-     * Turn off to keep the mod's own surface rule.
-     */
-    public static boolean sengokuSurfaceRules() {
-        return readBoolean("biome.sengoku_surface_rules", DEFAULT_SENGOKU_SURFACE_RULES);
-    }
-
-    /**
-     * Fraction of the world (0..1) belonging to the Japan region, which is where catalog entries
-     * gated on {@code japanRegion} -- the Sengoku Jidai biomes -- are allowed to generate. 1.0
-     * puts them everywhere, 0.0 disables them entirely. Has no effect unless that mod is
-     * installed. Changing it moves biome borders, so treat it like {@code tile_size}: pick a
-     * value before creating a world and keep it for that world's lifetime.
-     */
-    public static float japanRegionShare() {
-        return readUnitFloat("biome.japan_region_share", DEFAULT_JAPAN_REGION_SHARE);
-    }
-
-    /**
      * Whether warm-mountain belts are active: regions where the temperature lapse rate is eased
      * towards {@link #warmMountainLapseCPerKm()} so high terrain stays temperate or hot instead
      * of always turning cold and snowy. Inside a belt this changes biomes and, through the
@@ -529,8 +502,6 @@ public final class TerrainDiffusionConfig {
             PROPERTIES.setProperty("coarse_drainage.disk_cache.namespace", "default");
             PROPERTIES.setProperty("coarse_drainage.prefetch", String.valueOf(DEFAULT_COARSE_DRAINAGE_PREFETCH_ENABLED));
             PROPERTIES.setProperty("surface_features.enabled", String.valueOf(DEFAULT_SURFACE_FEATURES_ENABLED));
-            PROPERTIES.setProperty("biome.japan_region_share", String.valueOf(DEFAULT_JAPAN_REGION_SHARE));
-            PROPERTIES.setProperty("biome.sengoku_surface_rules", String.valueOf(DEFAULT_SENGOKU_SURFACE_RULES));
         }
     }
 
@@ -610,22 +581,6 @@ public final class TerrainDiffusionConfig {
         }
     }
 
-    private static float readUnitFloat(String key, float defaultValue) {
-        String value = PROPERTIES.getProperty(key);
-        if (value == null) return defaultValue;
-        try {
-            float parsed = Float.parseFloat(value.trim());
-            if (parsed < 0f || parsed > 1f || Float.isNaN(parsed)) {
-                System.err.println("Out-of-range value for " + key + ": " + value
-                        + " (expected 0..1), using default " + defaultValue);
-                return defaultValue;
-            }
-            return parsed;
-        } catch (NumberFormatException e) {
-            System.err.println("Invalid float for " + key + ": " + value + ", using default " + defaultValue);
-            return defaultValue;
-        }
-    }
 
     private static int readPositiveInt(String key, int defaultValue) {
         int value = readInt(key, defaultValue);

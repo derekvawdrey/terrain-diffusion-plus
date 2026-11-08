@@ -162,16 +162,30 @@ class Catalog:
                 yield s, r
 
 
-def load(path: str | Path, mods: set[str] | None = None) -> Catalog:
+# Optional-mod overlays the mod appends to the bundled biome_catalog.json (mirror of
+# TerrainBiomeRegistry.OVERLAY_RESOURCE_PATHS). A config-dir override is a single merged file,
+# so a sibling overlay is only picked up when loading a file literally named biome_catalog.json.
+OVERLAY_FILES = ("biome_catalog_BoP.json",)
+
+
+def load(path: str | Path, mods: set[str] | None = None, overlays: bool = True) -> Catalog:
     """Loads a catalog, optionally as the mod would see it with only `mods` installed.
 
     `mods=None` keeps every entry (the whole authored file). Passing a set filters out
     settlements and rules whose `requiredMods` aren't all present, exactly as
     TerrainBiomeRegistry.build() and BiomeRuleEngine.init() do -- which is how the same file gets
     validated once per supported mod configuration (vanilla / +BoP).
+
+    With `overlays=True` and a file named `biome_catalog.json`, sibling overlay files
+    (`biome_catalog_BoP.json`) are appended, matching what the registry loads from the jar.
     """
     path = Path(path)
     data = json.loads(path.read_text())
+    if overlays and path.name == "biome_catalog.json":
+        for name in OVERLAY_FILES:
+            overlay = path.with_name(name)
+            if overlay.exists():
+                data = data + json.loads(overlay.read_text())
     if mods is not None:
         data = [d for d in data if set(d.get("requiredMods", [])) <= mods]
         data = [

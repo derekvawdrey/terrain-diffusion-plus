@@ -25,7 +25,8 @@ import java.util.List;
  * <p>Modes ({@code args[0]}):</p>
  * <ul>
  *   <li>{@code bundled} -- scratch dir has no catalog yet, so the registry falls back to the
- *   bundled classpath {@code biome_catalog.json} (the same one shipped in the jar). Requests a
+ *   bundled classpath {@code biome_catalog.json} plus its {@code biome_catalog_BoP.json} overlay (the
+ *   same files shipped in the jar). Requests a
  *   climate niche ({@code lowland}/temperate/moderate/forest) that a real, well-covered catalog
  *   should already have a rule "close enough" to -- exercises the niche-overlap reporting
  *   path.</li>

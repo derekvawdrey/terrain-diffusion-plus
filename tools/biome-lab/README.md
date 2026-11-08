@@ -35,14 +35,14 @@ cd tools/biome-lab
 
 # 1. Fast static validators only -- no real climate data needed, runs in well under a second.
 #    Use this in a tight edit-test loop after every JSON change.
-python3 run.py --catalog ../../common/src/main/resources/biome_catalog.json --validate-only
+python3 run.py --catalog ../../versions/1.21.1/common/src/main/resources/biome_catalog.json --validate-only
 
 # 2. Full run: validators + Monte Carlo simulation + one Markdown report.
 #    --pipeline-data points at the REAL WorldClim/ETOPO quantile tables (not shipped in this repo
 #    -- it lives alongside your actual game install's terrain-diffusion-models, see below).
 python3 run.py \
-  --catalog ../../common/src/main/resources/biome_catalog.json \
-  --pipeline-data ~/.local/share/PrismLauncher/instances/1.21.1/minecraft/terrain-diffusion-models/pipeline_data.json \
+  --catalog ../../versions/1.21.1/common/src/main/resources/biome_catalog.json \
+  --pipeline-data ~/.local/share/PrismLauncher/instances/JapanCraft/minecraft/terrain-diffusion-models/pipeline_data.json \
   --min-samples 1000000 \
   --report biome_lab_report.md
 
@@ -54,9 +54,11 @@ python3 run.py --catalog <path-to-catalog> --pipeline-data <path-to-pipeline_dat
 ```
 
 `--catalog` accepts **any** `biome_catalog.json` path -- point it at the repo's own default
-(`common/src/main/resources/biome_catalog.json`, 65 biomes) or at a live instance's config
-override (e.g. `.../config/terrain-diffusion-mc/biome_catalog.json`, which can have more entries
-if mods like BiomesOPlenty added their own). The tool never hardcodes either path.
+(`versions/<mc>/common/src/main/resources/biome_catalog.json`, 65 vanilla biomes) or at a live
+instance's config override (`.../config/terrain-diffusion-mc/biome_catalog.json`, a single merged
+file). When the file is literally named `biome_catalog.json`, a sibling `biome_catalog_BoP.json`
+overlay is appended, exactly as the mod does with the jar's resources -- so pointing at the repo
+default validates the full 124-entry catalog. The tool never hardcodes either path.
 
 `run.py` exits with code `1` if any static validator found a dead condition, `0` otherwise --
 useful for scripting/CI-style loops.
@@ -218,7 +220,7 @@ printed to stderr -- it will not silently fall back to a fabricated distribution
 alongside your actual game install, e.g.:
 
 ```
-~/.local/share/PrismLauncher/instances/1.21.1/minecraft/terrain-diffusion-models/pipeline_data.json
+~/.local/share/PrismLauncher/instances/JapanCraft/minecraft/terrain-diffusion-models/pipeline_data.json
 ```
 
 It contains `data_quantile_tables`, 5 channels `[elev, temp, temp_std, precip, precip_std]`, each a

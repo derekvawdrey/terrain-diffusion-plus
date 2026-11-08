@@ -128,7 +128,7 @@ their climate fits. Every rule set is checked with `tools/biome-lab` against the
 climate distributions: no dead conditions, no biome that can never spawn, and every Biomes O'
 Plenty biome except the two extra beaches above the encounterability bar.
 
-To add your own, drop a `biome_catalog.json` into `config/terrain-diffusion-mc/` — it replaces the bundled one. Entries may set `"requiredMods": ["some_mod"]` to gate themselves the same way.
+The bundled catalog is two files inside the jar: `biome_catalog.json` holds the vanilla biomes and `biome_catalog_BoP.json` the Biomes O' Plenty ones, every entry of the latter gated on `"requiredMods": ["biomesoplenty"]`. To add your own, drop a `biome_catalog.json` into `config/terrain-diffusion-mc/` — it replaces both bundled files, so include the Biomes O' Plenty entries if you want them. Entries may set `"requiredMods": ["some_mod"]` to gate themselves the same way.
 
 ### Total-conversion mods
 

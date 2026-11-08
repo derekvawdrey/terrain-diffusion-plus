@@ -5,8 +5,8 @@ set -uo pipefail
 
 REPO=/home/derek/IdeaProjects/terrain-diffusion-plus
 LAB=$REPO/tools/biome-lab
-CATALOG=${1:-$HOME/.local/share/PrismLauncher/instances/1.21.1/minecraft/config/terrain-diffusion-mc/biome_catalog.json}
-PIPELINE=$HOME/.local/share/PrismLauncher/instances/1.21.1/minecraft/terrain-diffusion-models/pipeline_data.json
+CATALOG=${1:-$HOME/.local/share/PrismLauncher/instances/JapanCraft/minecraft/config/terrain-diffusion-mc/biome_catalog.json}
+PIPELINE=$HOME/.local/share/PrismLauncher/instances/JapanCraft/minecraft/terrain-diffusion-models/pipeline_data.json
 GSON=/home/derek/.gradle/wrapper/dists/gradle-9.4.1-bin/arn2x92ynaizyzdaamcbpbhtj/gradle-9.4.1/lib/gson-2.13.1.jar
 N=${2:-2000000}
 OUTDIR=/tmp/biome-lab-verify

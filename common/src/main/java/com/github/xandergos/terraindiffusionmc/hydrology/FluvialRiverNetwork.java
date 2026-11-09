@@ -37,6 +37,12 @@ public final class FluvialRiverNetwork {
     private static final float LAKE_MIN_DEPTH_M = 0.75f;
     // A standing body that is small, shallow and not river-fed is a puddle, not a lake.
     private static final float LAKE_PUDDLE_AREA_M2 = 400_000.0f;
+    /**
+     * A basin no drawn river feeds stays dry below this mean annual precipitation: evaporation
+     * wins in deserts, so closed basins there are playas, not lakes (deep unfed basins were the
+     * only lakes in a < 250 mm test desert). River-fed lakes -- oases -- are unaffected.
+     */
+    private static final float LAKE_ARID_PRECIP_MM = 400.0f;
     /** Below both of these a body is never drawn as standing water (about 20 x 20 blocks at scale 2). */
     private static final float LAKE_MIN_STANDING_DEPTH_M = 3.0f;
     private static final float LAKE_MIN_STANDING_AREA_M2 = 90_000.0f;
@@ -226,7 +232,7 @@ public final class FluvialRiverNetwork {
         float[] waterSurface = new float[n];
         Arrays.fill(waterSurface, Float.NaN);
 
-        rasterizeLakes(elevation, flood.filledSurface, bodies, seamSafe, visible,
+        rasterizeLakes(elevation, climate, flood.filledSurface, bodies, seamSafe, visible,
                 lake, load, waterSurface, height, width, pixelSizeM);
         long t4 = System.nanoTime();
         float[] valleyInfluence = new float[n];
@@ -510,7 +516,7 @@ public final class FluvialRiverNetwork {
      * that made the band full-depth water and left the rest of the lake at 0.35x depth or, in
      * margins shallower than {@code 3 m}, dropped it from the water mask entirely.
      */
-    private static void rasterizeLakes(float[] elevation, float[] filledSurface,
+    private static void rasterizeLakes(float[] elevation, float[] climate, float[] filledSurface,
                                        WaterBodies bodies, boolean[] seamSafe, boolean[] visible,
                                        float[] lake, float[] load, float[] waterSurface,
                                        int height, int width, float pixelSizeM) {
@@ -522,9 +528,14 @@ public final class FluvialRiverNetwork {
         float[] bowlRadiusPx = new float[bodyCount];
         // Which bodies a drawn river actually runs into or through.
         boolean[] onVisibleRiver = new boolean[bodyCount];
-        for (int idx = 0; idx < bodies.bodyOf.length; idx++) {
+        int n = bodies.bodyOf.length;
+        boolean hasClimate = climate != null && climate.length >= 4 * n;
+        double[] precipSum = new double[bodyCount];
+        for (int idx = 0; idx < n; idx++) {
             int b = bodies.bodyOf[idx];
-            if (b >= 0 && visible[idx]) onVisibleRiver[b] = true;
+            if (b < 0) continue;
+            if (visible[idx]) onVisibleRiver[b] = true;
+            if (hasClimate) precipSum[b] += climate[2 * n + idx];
         }
         for (int body = 0; body < bodyCount; body++) {
             float maxDepth = bodies.maxDepth[body];
@@ -541,6 +552,8 @@ public final class FluvialRiverNetwork {
             // rivers nobody can see.
             float riverFed = onVisibleRiver[body] ? clamp01(bodies.throughflow[body] / VISIBLE_CHANNEL_FLOW) : 0f;
             if (riverFed <= 0.05f && maxDepth < 3.0f) continue;
+            if (riverFed <= 0.05f && hasClimate
+                    && precipSum[body] / bodies.cellCount[body] < LAKE_ARID_PRECIP_MM) continue;
             if (!seamSafe[body]) continue;
             // Small, shallow and not river-fed: a puddle the fill found, not a lake.
             if (riverFed <= LAKE_PUDDLE_FLOW_GATE && maxDepth < LAKE_PUDDLE_DEPTH_M

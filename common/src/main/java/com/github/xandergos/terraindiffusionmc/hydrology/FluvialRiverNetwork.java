@@ -40,9 +40,17 @@ public final class FluvialRiverNetwork {
     /**
      * A basin no drawn river feeds stays dry below this mean annual precipitation: evaporation
      * wins in deserts, so closed basins there are playas, not lakes (deep unfed basins were the
-     * only lakes in a < 250 mm test desert). River-fed lakes -- oases -- are unaffected.
+     * only lakes in a < 250 mm test desert). River-fed lakes are unaffected, and the largest,
+     * deepest basins are kept (see {@link #LAKE_ARID_KEEP_DEPTH_M}).
      */
     private static final float LAKE_ARID_PRECIP_MM = 400.0f;
+    /**
+     * Big, deep closed basins still hold water in dry country -- a salt lake or oasis now and
+     * then (user: "a lake or two" in deserts). Depth and area both, so the scattered ponds stay
+     * dry; ~1 km2 is about 65 x 65 blocks.
+     */
+    private static final float LAKE_ARID_KEEP_DEPTH_M = 30.0f;
+    private static final float LAKE_ARID_KEEP_AREA_M2 = 1_000_000.0f;
     /** Below both of these a body is never drawn as standing water (about 20 x 20 blocks at scale 2). */
     private static final float LAKE_MIN_STANDING_DEPTH_M = 3.0f;
     private static final float LAKE_MIN_STANDING_AREA_M2 = 90_000.0f;
@@ -553,7 +561,8 @@ public final class FluvialRiverNetwork {
             float riverFed = onVisibleRiver[body] ? clamp01(bodies.throughflow[body] / VISIBLE_CHANNEL_FLOW) : 0f;
             if (riverFed <= 0.05f && maxDepth < 3.0f) continue;
             if (riverFed <= 0.05f && hasClimate
-                    && precipSum[body] / bodies.cellCount[body] < LAKE_ARID_PRECIP_MM) continue;
+                    && precipSum[body] / bodies.cellCount[body] < LAKE_ARID_PRECIP_MM
+                    && !(maxDepth >= LAKE_ARID_KEEP_DEPTH_M && bodyAreaM2 >= LAKE_ARID_KEEP_AREA_M2)) continue;
             if (!seamSafe[body]) continue;
             // Small, shallow and not river-fed: a puddle the fill found, not a lake.
             if (riverFed <= LAKE_PUDDLE_FLOW_GATE && maxDepth < LAKE_PUDDLE_DEPTH_M

@@ -39,6 +39,12 @@ these maps open ground was mostly ground made treeless by steepness -- which is 
 ridges. With the flat gate added they all but vanished, so their openness no longer depends on
 slope: tree cover up to 0.85 (wet woodland), plus elevation <= 700 m (floodplain keeps its 900).
 
+Volcanic districts (user request): volcano and volcanic_plains only existed as hot lowland, so
+there were no volcanic mountains. In the cores of the warm-mountain belts (regionNoise > 0.33,
+province C, where the eased lapse rate already keeps ranges hot) patches picked by variantNoise
+turn mountain-zone peaks into volcano and high flanks and steep rock into volcanic_plains. The
+mountain and steep-rock rules override, so volcanic ranges are wholly volcanic; Biomes O' Plenty only.
+
 usage: close_threshold_gaps.py <biome_catalog.json> [...]   (rewrites in place, idempotent)
 """
 import json
@@ -119,6 +125,25 @@ OPEN_WETLANDS = {'biomesoplenty:marsh', 'biomesoplenty:wetland', 'biomesoplenty:
 WETLAND_SLOPE = {'variable': 'slope', 'op': 'lte', 'value': 0.18}
 
 
+VOLCANIC_DISTRICT = [{'variable': 'regionNoise', 'op': 'gt', 'value': 0.33},
+                     {'variable': 'variantNoise', 'op': 'gt', 'value': -0.15}]
+VOLCANIC_RULES = {
+    'biomesoplenty:volcano': [
+        {'zone': 'mountain', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 2900}],
+         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 12.0, 'override': True},
+    ],
+    'biomesoplenty:volcanic_plains': [
+        {'zone': 'mountain', 'conditions': [{'variable': 'elevationM', 'op': 'lt', 'value': 2900}],
+         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 12.0, 'override': True},
+        {'zone': 'lowland', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 1600},
+                                           {'variable': 'snowy', 'op': 'eq', 'bool': False}],
+         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 20.0},
+        {'zone': 'bareSlope', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 1600}],
+         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 12.0, 'override': True},
+    ],
+}
+
+
 def patch(path):
     with open(path) as f:
         catalog = json.load(f)
@@ -146,6 +171,10 @@ def patch(path):
         for key, rule in BASELINE_FILLS:
             if entry['key'] == key and rule not in entry['rules']:
                 entry['rules'].append(rule)
+                filled += 1
+        for rule in VOLCANIC_RULES.get(entry['key'], []):
+            if rule not in entry['rules']:
+                entry['rules'].append(json.loads(json.dumps(rule)))
                 filled += 1
         if entry['key'] in WETLAND_KEYS:
             for rule in entry['rules']:

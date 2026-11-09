@@ -2661,6 +2661,30 @@
             "value": 0.0967
           }
         ]
+      },
+      {
+        "zone": "mountain",
+        "conditions": [
+          {
+            "variable": "elevationM",
+            "op": "gte",
+            "value": 2900
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "regionNoise",
+            "op": "gt",
+            "value": 0.33
+          },
+          {
+            "variable": "variantNoise",
+            "op": "gt",
+            "value": -0.15
+          }
+        ],
+        "rarity": 12.0,
+        "override": true
       }
     ],
     "requiredMods": [
@@ -3410,6 +3434,82 @@
             "value": 0.0967
           }
         ]
+      },
+      {
+        "zone": "mountain",
+        "conditions": [
+          {
+            "variable": "elevationM",
+            "op": "lt",
+            "value": 2900
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "regionNoise",
+            "op": "gt",
+            "value": 0.33
+          },
+          {
+            "variable": "variantNoise",
+            "op": "gt",
+            "value": -0.15
+          }
+        ],
+        "rarity": 12.0,
+        "override": true
+      },
+      {
+        "zone": "lowland",
+        "conditions": [
+          {
+            "variable": "elevationM",
+            "op": "gte",
+            "value": 1600
+          },
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "regionNoise",
+            "op": "gt",
+            "value": 0.33
+          },
+          {
+            "variable": "variantNoise",
+            "op": "gt",
+            "value": -0.15
+          }
+        ],
+        "rarity": 20.0
+      },
+      {
+        "zone": "bareSlope",
+        "conditions": [
+          {
+            "variable": "elevationM",
+            "op": "gte",
+            "value": 1600
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "regionNoise",
+            "op": "gt",
+            "value": 0.33
+          },
+          {
+            "variable": "variantNoise",
+            "op": "gt",
+            "value": -0.15
+          }
+        ],
+        "rarity": 12.0,
+        "override": true
       }
     ],
     "requiredMods": [

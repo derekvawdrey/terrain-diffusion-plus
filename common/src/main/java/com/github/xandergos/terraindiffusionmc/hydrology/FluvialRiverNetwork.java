@@ -36,7 +36,10 @@ public final class FluvialRiverNetwork {
     private static final float RIVER_SUSTAIN_FRACTION = 0.3f;
     private static final float LAKE_MIN_DEPTH_M = 0.75f;
     // A standing body that is small, shallow and not river-fed is a puddle, not a lake.
-    private static final float LAKE_PUDDLE_AREA_M2 = 135_000.0f;
+    private static final float LAKE_PUDDLE_AREA_M2 = 400_000.0f;
+    /** Below both of these a body is never drawn as standing water (about 20 x 20 blocks at scale 2). */
+    private static final float LAKE_MIN_STANDING_DEPTH_M = 3.0f;
+    private static final float LAKE_MIN_STANDING_AREA_M2 = 90_000.0f;
     private static final float LAKE_PUDDLE_DEPTH_M = 15.0f;
     private static final float LAKE_PUDDLE_FLOW_GATE = 0.5f;
     // Lake beds are bowls: the extra excavation below the natural fill depth ramps from nothing at
@@ -217,7 +220,7 @@ public final class FluvialRiverNetwork {
         float[] waterSurface = new float[n];
         Arrays.fill(waterSurface, Float.NaN);
 
-        rasterizeLakes(elevation, flood.filledSurface, bodies, seamSafe,
+        rasterizeLakes(elevation, flood.filledSurface, bodies, seamSafe, visible,
                 lake, load, waterSurface, height, width, pixelSizeM);
         long t4 = System.nanoTime();
         float[] valleyInfluence = new float[n];
@@ -480,7 +483,7 @@ public final class FluvialRiverNetwork {
      * margins shallower than {@code 3 m}, dropped it from the water mask entirely.
      */
     private static void rasterizeLakes(float[] elevation, float[] filledSurface,
-                                       WaterBodies bodies, boolean[] seamSafe,
+                                       WaterBodies bodies, boolean[] seamSafe, boolean[] visible,
                                        float[] lake, float[] load, float[] waterSurface,
                                        int height, int width, float pixelSizeM) {
         float metres = Math.max(1.0f, pixelSizeM);
@@ -489,15 +492,33 @@ public final class FluvialRiverNetwork {
         boolean[] keep = new boolean[bodyCount];
         float[] bowlBlocks = new float[bodyCount];
         float[] bowlRadiusPx = new float[bodyCount];
+        // Which bodies a drawn river actually runs into or through.
+        boolean[] onVisibleRiver = new boolean[bodyCount];
+        for (int idx = 0; idx < bodies.bodyOf.length; idx++) {
+            int b = bodies.bodyOf[idx];
+            if (b >= 0 && visible[idx]) onVisibleRiver[b] = true;
+        }
         for (int body = 0; body < bodyCount; body++) {
-            float flowGate = clamp01(bodies.throughflow[body] / MIN_VISIBLE_FLOW);
             float maxDepth = bodies.maxDepth[body];
-            if (flowGate <= 0.05f && maxDepth < 3.0f) continue;
+            float bodyAreaM2 = bodies.cellCount[body] * cellAreaM2;
+            // A hollow a few blocks across and under 3 m deep on a river's course is the river
+            // widening for a moment, not a lake; the channel already runs through it.
+            if (maxDepth < LAKE_MIN_STANDING_DEPTH_M && bodyAreaM2 < LAKE_MIN_STANDING_AREA_M2) continue;
+            // "River-fed" is judged against the threshold rivers are actually drawn at. Measured
+            // against the old 0.18 km2 it kept every hillside hollow with a few hundred cells of
+            // catchment once rivers became sparser: 94% of the ~24,000 water bodies on a test map
+            // were ponds under 200 blocks, scattered with no river in sight (user feedback).
+            // And only a river that is drawn counts: in dry country the drawn threshold is raised
+            // locally (precipitation and region gates), so load alone made ponds "river-fed" by
+            // rivers nobody can see.
+            float riverFed = onVisibleRiver[body] ? clamp01(bodies.throughflow[body] / VISIBLE_CHANNEL_FLOW) : 0f;
+            if (riverFed <= 0.05f && maxDepth < 3.0f) continue;
             if (!seamSafe[body]) continue;
             // Small, shallow and not river-fed: a puddle the fill found, not a lake.
-            if (flowGate <= LAKE_PUDDLE_FLOW_GATE && maxDepth < LAKE_PUDDLE_DEPTH_M
-                    && bodies.cellCount[body] * cellAreaM2 < LAKE_PUDDLE_AREA_M2) continue;
+            if (riverFed <= LAKE_PUDDLE_FLOW_GATE && maxDepth < LAKE_PUDDLE_DEPTH_M
+                    && bodyAreaM2 < LAKE_PUDDLE_AREA_M2) continue;
             keep[body] = true;
+            if (LOG_LAKES) LOG.info("kept lake: {} cells, depth {} m, riverFed {}", bodies.cellCount[body], maxDepth, riverFed);
             bowlBlocks[body] = Math.max(LAKE_BOWL_MIN_BLOCKS, Math.min(LAKE_BOWL_MAX_BLOCKS,
                     LAKE_BOWL_DEPTH_FRACTION * maxDepth / metres));
             bowlRadiusPx[body] = Math.max(LAKE_BOWL_MIN_RADIUS_PX, Math.min(LAKE_BOWL_MAX_RADIUS_PX,
@@ -587,6 +608,7 @@ public final class FluvialRiverNetwork {
      * always agree. The price is that basins straddling a seam deeper than the halo stay dry.
      */
     private static final boolean LOG_DROPPED_LAKES = Boolean.getBoolean("td.logDroppedLakes");
+    private static final boolean LOG_LAKES = Boolean.getBoolean("td.logLakes");
 
     private static boolean[] seamSafeLakes(WaterBodies bodies, int height, int width, int halo) {
         int bodyCount = bodies.maxDepth.length;

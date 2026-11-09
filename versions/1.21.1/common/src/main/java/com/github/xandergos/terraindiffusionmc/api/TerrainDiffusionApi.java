@@ -105,6 +105,30 @@ public final class TerrainDiffusionApi {
         return new ClimateSample(temp, Math.max(0f, precip));
     }
 
+    /**
+     * Coarse terrain elevation at a block in model metres (the coarse map the climate comes from, one cell
+     * per 256 native pixels, bilinearly interpolated), or NaN when unavailable. For scouting large areas
+     * cheaply ("is this land? how high?"); it smooths away everything below a few kilometres.
+     */
+    public static float coarseElevationAt(int blockX, int blockZ) {
+        climateAt(blockX, blockZ, 0); // validates the seed/scale cache
+        int scale = WorldScaleManager.clampScale(WorldScaleManager.getCurrentScale());
+        float cellBlocks = 256f * scale;
+        float fi = blockZ / cellBlocks - 0.5f, fj = blockX / cellBlocks - 0.5f;
+        int i0 = (int) Math.floor(fi), j0 = (int) Math.floor(fj);
+        float ti = fi - i0, tj = fj - j0;
+        int bi = Math.floorDiv(i0, CELLS), bj = Math.floorDiv(j0, CELLS);
+        float[] block = climateBlock(bi, bj);
+        if (block == null) return Float.NaN;
+        int li = i0 - bi * CELLS, lj = j0 - bj * CELLS, w = CELLS + 1, plane = w * w;
+        float elev = 0;
+        for (int di = 0; di <= 1; di++) for (int dj = 0; dj <= 1; dj++) {
+            float wgt = (di == 0 ? 1 - ti : ti) * (dj == 0 ? 1 - tj : tj);
+            elev += wgt * block[2 * plane + (li + di) * w + (lj + dj)];
+        }
+        return elev;
+    }
+
     /** [temp | precip | elev] planes of (CELLS+1)^2 coarse cells starting at (bi*CELLS, bj*CELLS). */
     private static float[] climateBlock(int bi, int bj) {
         long key = ((long) bi << 32) ^ (bj & 0xffffffffL);

@@ -89,6 +89,12 @@ public final class FluvialRiverNetwork {
     private static final float EPS = 1e-5f;
     private static final float CHANNEL_SAMPLE_STEP_PX = 0.20f;
     private static final int RIVER_BIOME_DILATION_BLOCKS = 2;
+    /**
+     * Land biomes whose rivers stay liquid below 0 C. Volcanic districts sit on high belt-core
+     * peaks that are below freezing, and a frozen river across volcanic rock reads as a bug.
+     */
+    private static final java.util.Set<String> NEVER_FROZEN_RIVER_BIOMES =
+            java.util.Set.of("biomesoplenty:volcano", "biomesoplenty:volcanic_plains");
     private static final int CHANNEL_LOCK_COUNT = 4096;
     private static final int[] DR = {-1,-1,-1, 0,0, 1,1,1};
     private static final int[] DC = {-1, 0, 1,-1,1,-1,0,1};
@@ -285,6 +291,11 @@ public final class FluvialRiverNetwork {
             });
         }
 
+        TerrainBiomeRegistry registry = TerrainBiomeRegistry.instance();
+        boolean[] neverFreezes = new boolean[registry.indexUpperBound()];
+        for (short i = 0; i < neverFreezes.length; i++) {
+            neverFreezes[i] = NEVER_FROZEN_RIVER_BIOMES.contains(registry.keyForIndex(i));
+        }
         HydrologyParallel.forEachRow(0, height, width, r -> {
             int targetOffset = r * width;
             int maskOffset = (r + margin) * maskWidth + margin;
@@ -294,7 +305,8 @@ public final class FluvialRiverNetwork {
                 short current = biomes[targetIndex];
                 if (isOceanOrShore(current)) continue;
                 float temp = climate != null && climate.length >= n ? climate[targetIndex] : 8.0f;
-                biomes[targetIndex] = temp < 0.0f ? TerrainBiomeRegistry.instance().frozenRiverBiomeIndex() : TerrainBiomeRegistry.instance().riverBiomeIndex();
+                boolean liquid = current >= 0 && current < neverFreezes.length && neverFreezes[current];
+                biomes[targetIndex] = temp < 0.0f && !liquid ? registry.frozenRiverBiomeIndex() : registry.riverBiomeIndex();
             }
         });
     }

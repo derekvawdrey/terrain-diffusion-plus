@@ -45,6 +45,14 @@ province C, where the eased lapse rate already keeps ranges hot) patches picked 
 turn mountain-zone peaks into volcano and high flanks and steep rock into volcanic_plains. The
 mountain and steep-rock rules override, so volcanic ranges are wholly volcanic; Biomes O' Plenty only.
 
+Wet tropics (user request: "what about jungles?"): in hot, wet land (>= 24 C, >= 1200 mm) jungle
+was only 14% -- the tree-cover model's PET grows with temperature squared, so hot ground rarely
+reaches jungle's dense-cover class -- while mangrove swamp (any lowland under 200 m at weight 10)
+took 39% of the wettest band and an ungated dark_forest rule put temperate dark oak in the tropics.
+Now: jungle wherever it is >= 24 C and >= 1800 mm with ordinary forest cover; mangroves only
+within ~30 m of sea level; that dark_forest rule capped at 20 C; bamboo jungle and rainforest get
+precipitation-based rules (still province-gated) so they appear as patches in the wettest jungle.
+
 usage: close_threshold_gaps.py <biome_catalog.json> [...]   (rewrites in place, idempotent)
 """
 import json
@@ -125,23 +133,62 @@ OPEN_WETLANDS = {'biomesoplenty:marsh', 'biomesoplenty:wetland', 'biomesoplenty:
 WETLAND_SLOPE = {'variable': 'slope', 'op': 'lte', 'value': 0.18}
 
 
-VOLCANIC_DISTRICT = [{'variable': 'regionNoise', 'op': 'gt', 'value': 0.33},
-                     {'variable': 'variantNoise', 'op': 'gt', 'value': -0.15}]
+def _district(region):
+    return [{'variable': 'regionNoise', 'op': 'gt', 'value': region},
+            {'variable': 'variantNoise', 'op': 'gt', 'value': -0.15}]
+
+
+# The district edge used to be one regionNoise contour: a smooth arc cutting straight across ridges.
+# Higher ground now counts as volcanic further out from the core, so the edge reaches out along
+# ridges and pulls back in valleys -- it follows the terrain.
+VOLCANIC_TIERS = [(2900, 0.33), (3300, 0.28), (3700, 0.23)]
 VOLCANIC_RULES = {
     'biomesoplenty:volcano': [
-        {'zone': 'mountain', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 2900}],
-         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 12.0, 'override': True},
+        {'zone': 'mountain', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': elev}],
+         'noiseConditions': _district(region), 'rarity': 12.0, 'override': True}
+        for elev, region in VOLCANIC_TIERS
     ],
     'biomesoplenty:volcanic_plains': [
         {'zone': 'mountain', 'conditions': [{'variable': 'elevationM', 'op': 'lt', 'value': 2900}],
-         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 12.0, 'override': True},
+         'noiseConditions': _district(0.33), 'rarity': 12.0, 'override': True},
+        {'zone': 'mountain', 'conditions': [{'variable': 'elevationM', 'op': 'between', 'value': 2650, 'value2': 2900}],
+         'noiseConditions': _district(0.30), 'rarity': 12.0, 'override': True},
         {'zone': 'lowland', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 1600},
                                            {'variable': 'snowy', 'op': 'eq', 'bool': False}],
-         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 20.0},
+         'noiseConditions': _district(0.33), 'rarity': 20.0},
+        {'zone': 'lowland', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 2100},
+                                           {'variable': 'snowy', 'op': 'eq', 'bool': False}],
+         'noiseConditions': _district(0.30), 'rarity': 20.0},
         {'zone': 'bareSlope', 'conditions': [{'variable': 'elevationM', 'op': 'gte', 'value': 1600}],
-         'noiseConditions': VOLCANIC_DISTRICT, 'rarity': 12.0, 'override': True},
+         'noiseConditions': _district(0.33), 'rarity': 12.0, 'override': True},
     ],
 }
+
+TROPICAL_RULES = {
+    'minecraft:jungle': [
+        {'zone': 'lowland', 'conditions': [{'variable': 'temperatureC', 'op': 'gte', 'value': 24},
+                                           {'variable': 'precipitationMm', 'op': 'gte', 'value': 1800},
+                                           {'variable': 'treeCoverage', 'op': 'gte', 'value': 0.6},
+                                           {'variable': 'snowy', 'op': 'eq', 'bool': False}],
+         'rarity': 2.095},
+    ],
+    'minecraft:bamboo_jungle': [
+        {'zone': 'lowland', 'conditions': [{'variable': 'temperatureC', 'op': 'gte', 'value': 24},
+                                           {'variable': 'precipitationMm', 'op': 'gte', 'value': 2300},
+                                           {'variable': 'treeCoverage', 'op': 'gte', 'value': 0.6}],
+         'noiseConditions': [{'variable': 'regionNoise', 'op': 'gt', 'value': 0.0967}],
+         'rarity': 1.0},
+    ],
+    'biomesoplenty:rainforest': [
+        {'zone': 'lowland', 'conditions': [{'variable': 'temperatureC', 'op': 'gte', 'value': 22},
+                                           {'variable': 'precipitationMm', 'op': 'gte', 'value': 2300},
+                                           {'variable': 'treeCoverage', 'op': 'gte', 'value': 0.6}],
+         'noiseConditions': [{'variable': 'regionNoise', 'op': 'between', 'value': -0.0967, 'value2': 0.0967}],
+         'rarity': 2.5},
+    ],
+}
+MANGROVE_COAST = {'variable': 'elevationM', 'op': 'lte', 'value': 30}
+DARK_FOREST_CAP = {'variable': 'temperatureC', 'op': 'lte', 'value': 20}
 
 
 def patch(path):
@@ -176,6 +223,20 @@ def patch(path):
             if rule not in entry['rules']:
                 entry['rules'].append(json.loads(json.dumps(rule)))
                 filled += 1
+        for rule in TROPICAL_RULES.get(entry['key'], []):
+            if rule not in entry['rules']:
+                entry['rules'].append(json.loads(json.dumps(rule)))
+                filled += 1
+        if entry['key'] == 'minecraft:mangrove_swamp':
+            for rule in entry['rules']:
+                if rule.get('zone') == 'lowland' and MANGROVE_COAST not in rule['conditions']:
+                    rule['conditions'].append(dict(MANGROVE_COAST))
+                    filled += 1
+        if entry['key'] == 'minecraft:dark_forest':
+            for rule in entry['rules']:
+                if rule.get('zone') == 'lowland' and not any(c['variable'] == 'temperatureC' for c in rule['conditions']):
+                    rule['conditions'].append(dict(DARK_FOREST_CAP))
+                    filled += 1
         if entry['key'] in WETLAND_KEYS:
             for rule in entry['rules']:
                 if rule.get('zone') == 'lowland' and WETLAND_SLOPE not in rule['conditions']:

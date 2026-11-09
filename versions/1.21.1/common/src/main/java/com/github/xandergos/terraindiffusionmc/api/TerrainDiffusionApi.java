@@ -1,0 +1,133 @@
+package com.github.xandergos.terraindiffusionmc.api;
+
+import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
+import com.github.xandergos.terraindiffusionmc.pipeline.LaplacianUtils;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.world.surface.SurfaceFeaturePlacer;
+import com.github.xandergos.terraindiffusionmc.world.surface.SurfaceFeatureRegistry;
+import com.github.xandergos.terraindiffusionmc.world.surface.UndergroundFeaturePlacer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Entry points for mods that build on Terrain Diffusion.
+ *
+ * <p>Feature placers get the same per-block terrain raster TD's own boulders, arches and hoodoos
+ * use ({@code LocalTerrainProvider.HeightmapData}: elevation in model metres, biome index, river and
+ * lake water, water-surface height, snow) and write through
+ * {@link com.github.xandergos.terraindiffusionmc.world.surface.SurfaceStamp}. Site placement uses
+ * {@link com.github.xandergos.terraindiffusionmc.worldgen.surface.SiteGrid}, randomness
+ * {@link com.github.xandergos.terraindiffusionmc.worldgen.surface.SurfaceNoise}, raster reads
+ * {@link com.github.xandergos.terraindiffusionmc.worldgen.surface.TerrainSampling}. Those classes are
+ * part of this API.</p>
+ *
+ * <p>Register placers during mod initialisation. Registration closes when the first chunk is
+ * decorated.</p>
+ */
+public final class TerrainDiffusionApi {
+    private TerrainDiffusionApi() {}
+
+    private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc");
+
+    /** API revision; bumped whenever something here is added or changes meaning. */
+    public static final int API_VERSION = 1;
+
+    /** Adds a surface feature placer. Returns false (and logs) if worldgen has already started. */
+    public static boolean registerSurfacePlacer(SurfaceFeaturePlacer placer) {
+        return SurfaceFeatureRegistry.registerSurface(placer);
+    }
+
+    /** Adds an underground feature placer. Returns false (and logs) if worldgen has already started. */
+    public static boolean registerUndergroundPlacer(UndergroundFeaturePlacer placer) {
+        return SurfaceFeatureRegistry.registerUnderground(placer);
+    }
+
+    /** Mean annual temperature and precipitation at a spot. NaN fields mean "unavailable". */
+    public record ClimateSample(float temperatureC, float precipitationMm) {
+        public boolean isAvailable() {
+            return !Float.isNaN(temperatureC);
+        }
+    }
+
+    private static final ClimateSample UNAVAILABLE = new ClimateSample(Float.NaN, Float.NaN);
+
+    /** Coarse cells per cached block (one fetch covers CELLS x CELLS coarse cells). */
+    private static final int CELLS = 32;
+    private static final ConcurrentHashMap<Long, float[]> CLIMATE_BLOCKS = new ConcurrentHashMap<>();
+    private static volatile long cachedSeed = Long.MIN_VALUE;
+    private static volatile int cachedScale = -1;
+
+    /**
+     * Climate at a block, from the coarse climate map (one cell per 256 native pixels), bilinearly
+     * interpolated and corrected from the coarse cell's elevation to {@code elevationMetres} with a
+     * standard lapse rate. It is for gating features ("is this a hot, wet place?"), not for exact
+     * agreement with the biome classifier, which uses a finer, locally fitted lapse field.
+     *
+     * <p>Cheap after the first call in an area: one inference-thread fetch covers about
+     * 8,000 x 8,000 blocks at the default scale. Safe to call from worldgen threads.</p>
+     *
+     * @param elevationMetres elevation in model metres, e.g. {@code TerrainSampling.elevationAt}
+     */
+    public static ClimateSample climateAt(int blockX, int blockZ, float elevationMetres) {
+        long seed = LocalTerrainProvider.getSeed();
+        int scale = WorldScaleManager.clampScale(WorldScaleManager.getCurrentScale());
+        if (seed != cachedSeed || scale != cachedScale) {
+            synchronized (CLIMATE_BLOCKS) {
+                if (seed != cachedSeed || scale != cachedScale) {
+                    CLIMATE_BLOCKS.clear();
+                    cachedSeed = seed;
+                    cachedScale = scale;
+                }
+            }
+        }
+        float cellBlocks = 256f * scale;
+        float fi = blockZ / cellBlocks - 0.5f, fj = blockX / cellBlocks - 0.5f;
+        int i0 = (int) Math.floor(fi), j0 = (int) Math.floor(fj);
+        float ti = fi - i0, tj = fj - j0;
+        int bi = Math.floorDiv(i0, CELLS), bj = Math.floorDiv(j0, CELLS);
+        float[] block = climateBlock(bi, bj);
+        if (block == null) return UNAVAILABLE;
+        int li = i0 - bi * CELLS, lj = j0 - bj * CELLS, w = CELLS + 1, plane = w * w;
+        float temp = 0, precip = 0, elev = 0;
+        for (int di = 0; di <= 1; di++) {
+            for (int dj = 0; dj <= 1; dj++) {
+                float wgt = (di == 0 ? 1 - ti : ti) * (dj == 0 ? 1 - tj : tj);
+                int idx = (li + di) * w + (lj + dj);
+                temp += wgt * block[idx];
+                precip += wgt * block[plane + idx];
+                elev += wgt * block[2 * plane + idx];
+            }
+        }
+        temp += LaplacianUtils.FALLBACK_LAPSE_BETA * (Math.max(0f, elevationMetres) - Math.max(0f, elev));
+        return new ClimateSample(temp, Math.max(0f, precip));
+    }
+
+    /** [temp | precip | elev] planes of (CELLS+1)^2 coarse cells starting at (bi*CELLS, bj*CELLS). */
+    private static float[] climateBlock(int bi, int bj) {
+        long key = ((long) bi << 32) ^ (bj & 0xffffffffL);
+        float[] block = CLIMATE_BLOCKS.get(key);
+        if (block != null) return block;
+        int w = CELLS + 1, plane = w * w;
+        int ci0 = bi * CELLS, cj0 = bj * CELLS;
+        try {
+            FloatTensor t = LocalTerrainProvider.getPipelineCoarse(ci0, cj0, ci0 + w, cj0 + w);
+            block = new float[3 * plane];
+            for (int idx = 0; idx < plane; idx++) {
+                float wt = t.data[6 * plane + idx];
+                if (wt <= 1e-8f) continue;
+                float e = t.data[idx] / wt;
+                block[idx] = t.data[2 * plane + idx] / wt;
+                block[plane + idx] = t.data[4 * plane + idx] / wt;
+                block[2 * plane + idx] = Math.signum(e) * e * e;
+            }
+        } catch (Exception e) {
+            LOG.warn("climateAt: coarse climate unavailable ({})", e.toString());
+            return null;
+        }
+        float[] previous = CLIMATE_BLOCKS.putIfAbsent(key, block);
+        return previous != null ? previous : block;
+    }
+}

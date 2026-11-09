@@ -18,20 +18,25 @@ import java.util.List;
  * candidate sites over the window via {@link SiteGrid}, and lets each placer decide (and clip)
  * what it actually writes into this chunk. To add a new feature, write a class implementing
  * {@link SurfaceFeaturePlacer} and add it to {@link SurfaceFeatureRegistry#PLACERS} -- nothing
- * here needs to change.</p>
+ * here needs to change. Placers registered by other mods ({@code TerrainDiffusionApi}) run after
+ * the built-ins, then {@link UndergroundFeaturePlacer}s with a lazily built {@link CaveScan}.</p>
  */
 public final class SurfaceFeatureDecorator {
     private SurfaceFeatureDecorator() {}
 
     public static void decorate(ChunkAccess chunk) {
         if (!TerrainDiffusionConfig.surfaceFeaturesEnabled()) return;
-        List<SurfaceFeaturePlacer> placers = SurfaceFeatureRegistry.PLACERS;
-        if (placers.isEmpty()) return;
+        List<SurfaceFeaturePlacer> placers = SurfaceFeatureRegistry.activeSurface();
+        List<UndergroundFeaturePlacer> underground = SurfaceFeatureRegistry.activeUnderground();
+        if (placers.isEmpty() && underground.isEmpty()) return;
 
         int startX = chunk.getPos().getMinBlockX();
         int startZ = chunk.getPos().getMinBlockZ();
         int maxReach = 0;
         for (SurfaceFeaturePlacer placer : placers) {
+            maxReach = Math.max(maxReach, placer.maxReachBlocks());
+        }
+        for (UndergroundFeaturePlacer placer : underground) {
             maxReach = Math.max(maxReach, placer.maxReachBlocks());
         }
 
@@ -49,6 +54,20 @@ public final class SurfaceFeatureDecorator {
                     startX - reach, startZ - reach, startX + 16 + reach, startZ + 16 + reach);
             for (SiteGrid.Site site : sites) {
                 placer.place(chunk, data, dataOriginX, dataOriginZ, site, worldSeed);
+            }
+        }
+
+        // Underground placers run after the surface ones; the cave scan is built only for chunks
+        // some underground site actually reaches.
+        CaveScan caves = null;
+        for (UndergroundFeaturePlacer placer : underground) {
+            int reach = placer.maxReachBlocks();
+            List<SiteGrid.Site> sites = SiteGrid.sitesOverlapping(worldSeed, placer.salt(),
+                    placer.cellSizeBlocks(), Math.min(placer.cellSizeBlocks() / 2, reach),
+                    startX - reach, startZ - reach, startX + 16 + reach, startZ + 16 + reach);
+            for (SiteGrid.Site site : sites) {
+                if (caves == null) caves = CaveScan.of(chunk);
+                placer.place(chunk, caves, data, dataOriginX, dataOriginZ, site, worldSeed);
             }
         }
     }

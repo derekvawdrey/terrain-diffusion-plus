@@ -308,6 +308,10 @@ subprojects { subproject ->
                 include 'maven.modrinth:yungs-api:1.21.1-Fabric-5.1.6'
                 modImplementation 'maven.modrinth:yungs-better-caves:1.21.1-Fabric-3.1.4'
                 include 'maven.modrinth:yungs-better-caves:1.21.1-Fabric-3.1.4'
+                // YUNG's API carries reflections (+ javassist) jar-in-jar; Loom does not put a
+                // modImplementation dependency's nested jars on the dev classpath, so runClient
+                // crashed in Better Caves' entrypoint. Dev runtime only -- the shipped jar is unchanged.
+                localRuntime 'org.reflections:reflections:0.10.2'
                 // Better Caves' Fabric build hard-depends on Cloth Config (config screen).
                 // A nested mod whose dependencies are unsatisfied is silently dropped by Fabric
                 // Loader, so without this Better Caves never loads and its carvers never register.

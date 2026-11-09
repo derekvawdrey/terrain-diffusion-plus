@@ -36,7 +36,7 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 17; // 17: catalog gaps closed, landform slope, seam-safe lakes
+    private static final int ALGORITHM_VERSION = 18; // 18: wet-climate river taper; 17: catalog gaps closed, landform slope, seam-safe lakes
     private static final int DISK_FORMAT_VERSION = 3;
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */

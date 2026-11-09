@@ -351,10 +351,23 @@ public final class FluvialRiverNetwork {
     private static final float PRECIP_DENSITY_MID = 0.4f;
 
     /**
+     * Above this, rivers are tapered again. Accumulation is runoff-weighted and runoff grows with
+     * precipitation, so a 2,800 mm catchment reaches the visible-channel threshold at about a sixth
+     * of a temperate catchment's area and rainforest was ~16-21% river (independent map review).
+     */
+    private static final float PRECIP_WET_TAPER_START_MM = 1800.0f;
+
+    /** Precipitation at which the wet taper bottoms out. */
+    private static final float PRECIP_WET_TAPER_END_MM = 3000.0f;
+
+    /** Density multiplier at and above {@link #PRECIP_WET_TAPER_END_MM}: threshold ~2.2x normal. */
+    private static final float PRECIP_WET_DENSITY = 0.45f;
+
+    /**
      * Multiplier (0..1) on how easily a cell qualifies as a river, driven directly by local
      * annual precipitation. Rivers are heavily suppressed below {@link #PRECIP_LOW_MM}, mildly
-     * suppressed between {@link #PRECIP_LOW_MM} and {@link #PRECIP_HIGH_MM}, and unaffected above
-     * {@link #PRECIP_HIGH_MM}. This is deliberately separate from {@link #riverDensity}, which
+     * suppressed between {@link #PRECIP_LOW_MM} and {@link #PRECIP_HIGH_MM}, unaffected up to
+     * {@link #PRECIP_WET_TAPER_START_MM}, and tapered again in the wettest climates. This is deliberately separate from {@link #riverDensity}, which
      * only encodes large-scale regional variety unrelated to climate.
      */
     private static float precipitationDensity(float precipMm) {
@@ -367,7 +380,10 @@ public final class FluvialRiverNetwork {
             float smooth = smoothstep(clamp01((precipMm - PRECIP_LOW_MM) / (PRECIP_HIGH_MM - PRECIP_LOW_MM)));
             return PRECIP_DENSITY_MID + (1.0f - PRECIP_DENSITY_MID) * smooth;
         }
-        return 1.0f;
+        if (precipMm <= PRECIP_WET_TAPER_START_MM) return 1.0f;
+        float wet = smoothstep(clamp01((precipMm - PRECIP_WET_TAPER_START_MM)
+                / (PRECIP_WET_TAPER_END_MM - PRECIP_WET_TAPER_START_MM)));
+        return 1.0f - (1.0f - PRECIP_WET_DENSITY) * wet;
     }
 
     /** Grid spacing (pixels) between direct {@link #riverDensity} samples; see {@link RiverDensityField}. */

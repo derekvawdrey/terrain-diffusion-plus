@@ -53,6 +53,12 @@ Now: jungle wherever it is >= 24 C and >= 1800 mm with ordinary forest cover; ma
 within ~30 m of sea level; that dark_forest rule capped at 20 C; bamboo jungle and rainforest get
 precipitation-based rules (still province-gated) so they appear as patches in the wettest jungle.
 
+Deserts (user: "what about deserts?"): the desert rule demanded lowland == false (elevation >=
+200 m), < 180 mm and >= 20 C, so low and coastal hot deserts went to savanna (50-95% of hot land
+under 250 mm) and cool arid ground went to plains (no rule below 20 C). Now desert claims hot
+ground under 250 mm at any elevation, outweighing savanna, and cool ground (12-20 C) under
+160 mm -- a Gobi-style sand desert; 160-250 mm cool ground stays steppe grassland.
+
 usage: close_threshold_gaps.py <biome_catalog.json> [...]   (rewrites in place, idempotent)
 """
 import json
@@ -127,7 +133,7 @@ SUBTROPICAL_FOREST = {
 }
 
 
-WETLAND_KEYS = {'biomesoplenty:bayou', 'biomesoplenty:bog', 'biomesoplenty:marsh', 'biomesoplenty:muskeg',
+WETLAND_KEYS = {'minecraft:swamp', 'biomesoplenty:bayou', 'biomesoplenty:bog', 'biomesoplenty:marsh', 'biomesoplenty:muskeg',
                 'biomesoplenty:wetland', 'biomesoplenty:floodplain'}
 OPEN_WETLANDS = {'biomesoplenty:marsh', 'biomesoplenty:wetland', 'biomesoplenty:floodplain'}
 WETLAND_SLOPE = {'variable': 'slope', 'op': 'lte', 'value': 0.18}
@@ -187,8 +193,23 @@ TROPICAL_RULES = {
          'rarity': 2.5},
     ],
 }
+TROPICAL_RULES['minecraft:desert'] = [
+    {'zone': 'lowland', 'conditions': [{'variable': 'temperatureC', 'op': 'gte', 'value': 20},
+                                       {'variable': 'precipitationMm', 'op': 'lt', 'value': 250},
+                                       {'variable': 'treeCoverage', 'op': 'lte', 'value': 0.05},
+                                       {'variable': 'snowy', 'op': 'eq', 'bool': False}],
+     'rarity': 3.0},
+    {'zone': 'lowland', 'conditions': [{'variable': 'temperatureC', 'op': 'between', 'value': 12, 'value2': 20},
+                                       {'variable': 'precipitationMm', 'op': 'lt', 'value': 160},
+                                       {'variable': 'treeCoverage', 'op': 'lte', 'value': 0.05},
+                                       {'variable': 'snowy', 'op': 'eq', 'bool': False}],
+     'rarity': 2.0},
+]
 MANGROVE_COAST = {'variable': 'elevationM', 'op': 'lte', 'value': 30}
 DARK_FOREST_CAP = {'variable': 'temperatureC', 'op': 'lte', 'value': 20}
+# forest's dense-cover rule had no temperature bound either, so hot dense ground became oak forest.
+TEMPERATURE_CAPS = {'minecraft:dark_forest': DARK_FOREST_CAP,
+                    'minecraft:forest': {'variable': 'temperatureC', 'op': 'lte', 'value': 23}}
 
 
 def patch(path):
@@ -232,10 +253,10 @@ def patch(path):
                 if rule.get('zone') == 'lowland' and MANGROVE_COAST not in rule['conditions']:
                     rule['conditions'].append(dict(MANGROVE_COAST))
                     filled += 1
-        if entry['key'] == 'minecraft:dark_forest':
+        if entry['key'] in TEMPERATURE_CAPS:
             for rule in entry['rules']:
                 if rule.get('zone') == 'lowland' and not any(c['variable'] == 'temperatureC' for c in rule['conditions']):
-                    rule['conditions'].append(dict(DARK_FOREST_CAP))
+                    rule['conditions'].append(dict(TEMPERATURE_CAPS[entry['key']]))
                     filled += 1
         if entry['key'] in WETLAND_KEYS:
             for rule in entry['rules']:

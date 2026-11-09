@@ -842,6 +842,59 @@
           }
         ],
         "rarity": 1.12
+      },
+      {
+        "zone": "lowland",
+        "conditions": [
+          {
+            "variable": "temperatureC",
+            "op": "gte",
+            "value": 20
+          },
+          {
+            "variable": "precipitationMm",
+            "op": "lt",
+            "value": 250
+          },
+          {
+            "variable": "treeCoverage",
+            "op": "lte",
+            "value": 0.05
+          },
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          }
+        ],
+        "rarity": 3.0
+      },
+      {
+        "zone": "lowland",
+        "conditions": [
+          {
+            "variable": "temperatureC",
+            "op": "between",
+            "value": 12,
+            "value2": 20
+          },
+          {
+            "variable": "precipitationMm",
+            "op": "lt",
+            "value": 160
+          },
+          {
+            "variable": "treeCoverage",
+            "op": "lte",
+            "value": 0.05
+          },
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          }
+        ],
+        "rarity": 2.0
       }
     ]
   },
@@ -880,6 +933,11 @@
             "variable": "treeCoverage",
             "op": "gte",
             "value": 0.8
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
           }
         ],
         "rarity": 1.896
@@ -896,6 +954,11 @@
             "variable": "treeCoverage",
             "op": "gte",
             "value": 0.95
+          },
+          {
+            "variable": "slope",
+            "op": "lte",
+            "value": 0.18
           }
         ],
         "rarity": 1.896
@@ -1096,6 +1159,11 @@
             "variable": "treeCoverage",
             "op": "gte",
             "value": 0.95
+          },
+          {
+            "variable": "temperatureC",
+            "op": "lte",
+            "value": 23
           }
         ],
         "rarity": 1.784

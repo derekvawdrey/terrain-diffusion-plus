@@ -374,7 +374,7 @@ public final class TerrainDiffusionConfig {
         return readString("coarse_drainage.disk_cache.namespace", "default");
     }
 
-    /** Global kill switch for procedural surface structures (boulders, hoodoos, arches, ...). */
+    /** Global kill switch for surface structures registered by companion mods. */
     public static boolean surfaceFeaturesEnabled() {
         return readBoolean("surface_features.enabled", DEFAULT_SURFACE_FEATURES_ENABLED);
     }

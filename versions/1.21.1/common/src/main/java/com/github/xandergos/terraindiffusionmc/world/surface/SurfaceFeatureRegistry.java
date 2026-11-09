@@ -7,11 +7,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Surface and underground feature placers, in placement order. Built-in surface placers live in
- * {@link #PLACERS} -- add a new one there once it's ready (see {@link SurfaceFeaturePlacer} for the
- * contract and {@link BoulderFeaturePlacer}/{@link HoodooClusterFeaturePlacer}/{@link
- * ArchFeaturePlacer} for the three template shapes to copy). Other mods add theirs through
- * {@code TerrainDiffusionApi}; they run after the built-ins, in registration order.
+ * Surface and underground feature placers, in placement order. Terrain Diffusion ships none of its
+ * own ({@link #PLACERS} is empty): surface features live in companion mods such as Natural Wonders,
+ * which register them through {@code TerrainDiffusionApi} (see {@link SurfaceFeaturePlacer} for the
+ * contract); they run in registration order.
  *
  * <p>Registration closes the first time the decorator asks for the active lists (the first chunk
  * decorated), so every chunk of every world sees the same placers. Later registrations are logged
@@ -22,41 +21,8 @@ public final class SurfaceFeatureRegistry {
 
     private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc");
 
-    /** Built-in surface placers. */
-    public static final List<SurfaceFeaturePlacer> PLACERS = List.of(
-            new BoulderFeaturePlacer(),
-            new HoodooClusterFeaturePlacer(),
-            new ArchFeaturePlacer(),
-            new GiantArchFeaturePlacer(),
-            new NaturalBridgeFeaturePlacer(),
-            new MushroomRockFeaturePlacer(),
-            new BalancedRockFeaturePlacer(),
-            new SeaStackFeaturePlacer(),
-            new SeaArchFeaturePlacer(),
-            new MesasFeaturePlacer(),
-            new PetrifiedDuneFeaturePlacer(),
-            new OasisSinkholeFeaturePlacer(),
-            new SandDuneCrestFeaturePlacer(),
-            new NeedlePeakFeaturePlacer(),
-            new FrozenWaterfallFeaturePlacer(),
-            new TalusScreeFeaturePlacer(),
-            new CorniceFeaturePlacer(),
-            new GlacialErraticFeaturePlacer(),
-            new BlowholeFeaturePlacer(),
-            new TidePoolFeaturePlacer(),
-            new ReefSpiresFeaturePlacer(),
-            new DriftwoodFeaturePlacer(),
-            new FallenLogFeaturePlacer(),
-            new RootArchFeaturePlacer(),
-            new GrandfatherTreeFeaturePlacer(),
-            new MossBoulderFeaturePlacer(),
-            new IceSpikeFeaturePlacer(),
-            new PressureRidgeFeaturePlacer(),
-            new BeachedIcebergFeaturePlacer(),
-            new BasaltColumnFeaturePlacer(),
-            new FumaroleFeaturePlacer(),
-            new LavaTubeSkylightFeaturePlacer()
-    );
+    /** Built-in surface placers: none. Kept so a placer could be built in again without API changes. */
+    public static final List<SurfaceFeaturePlacer> PLACERS = List.of();
 
     private static final List<SurfaceFeaturePlacer> EXTRA_SURFACE = new ArrayList<>();
     private static final List<UndergroundFeaturePlacer> EXTRA_UNDERGROUND = new ArrayList<>();

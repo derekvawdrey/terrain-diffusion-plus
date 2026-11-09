@@ -40,20 +40,10 @@ import net.minecraft.world.level.chunk.ChunkAccess;
  *     honest in both directions (a bare {@code setBlockState(AIR)} cannot lower them).</li>
  * </ul>
  *
- * <p>See {@link BoulderFeaturePlacer} for the minimal single-anchor shape, {@link
- * HoodooClusterFeaturePlacer} for multi-anchor/ridge-following placement gated by coherent
- * placement noise, and {@link ArchFeaturePlacer} for two-anchor gap-spanning placement. Copy
- * whichever is structurally closest to a new feature idea.</p>
- *
- * <p><b>Known limitation.</b> A placer that returns early unless the site itself lies in the
- * chunk being decorated gets its footprint clipped at chunk borders: the neighbouring chunk is
- * handed the same site but bails out before drawing its half, so those blocks are lost. Placers
- * whose every column is independently anchored -- the cluster template, {@link
- * MesasFeaturePlacer}, {@link MossBoulderFeaturePlacer}, {@link TidePoolFeaturePlacer} and
- * friends -- simply omit that gate and are correct across borders. The remaining single-anchor
- * placers still carry it and stay visually intact only because their footprints are a few blocks
- * wide. Before giving one of them a wide footprint, move its geometry onto the raster the way
- * {@link ArchFeaturePlacer} does, so every chunk that touches the site computes the same shape.</p>
+ * <p><b>Chunk borders.</b> Every chunk a site's footprint touches is handed the same site. A placer
+ * must never return early unless the site lies in the chunk being decorated, or its footprint is
+ * clipped at chunk borders; compute the geometry from the site and the raster alone, so every chunk
+ * that touches the site draws the same shape.</p>
  */
 public interface SurfaceFeaturePlacer {
     /** Unique id, used for logging only. */

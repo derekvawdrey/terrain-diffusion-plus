@@ -9,17 +9,16 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import java.util.List;
 
 /**
- * Entry point for procedural surface structures (boulders, hoodoos, arches, ...), called from the
+ * Entry point for procedural surface structures, called from the
  * same {@code applyBiomeDecoration} mixin hook as {@code TerrainDiffusionRiverDecorator} -- after
  * it, so features can see where rivers/lakes ended up rather than placing blind.
  *
  * <p>Fetches one heightmap window wide enough to cover every registered {@link
  * SurfaceFeaturePlacer}'s {@link SurfaceFeaturePlacer#maxReachBlocks()}, enumerates that placer's
  * candidate sites over the window via {@link SiteGrid}, and lets each placer decide (and clip)
- * what it actually writes into this chunk. To add a new feature, write a class implementing
- * {@link SurfaceFeaturePlacer} and add it to {@link SurfaceFeatureRegistry#PLACERS} -- nothing
- * here needs to change. Placers registered by other mods ({@code TerrainDiffusionApi}) run after
- * the built-ins, then {@link UndergroundFeaturePlacer}s with a lazily built {@link CaveScan}.</p>
+ * what it actually writes into this chunk. Terrain Diffusion ships no placers of its own; with
+ * none registered this returns at once. Placers registered by other mods ({@code TerrainDiffusionApi}) run in
+ * registration order, then {@link UndergroundFeaturePlacer}s with a lazily built {@link CaveScan}.</p>
  */
 public final class SurfaceFeatureDecorator {
     private SurfaceFeatureDecorator() {}

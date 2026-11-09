@@ -13,7 +13,7 @@ That single change pulls several systems with it:
 - **Snow depth.** Snow lies deeper the colder the ground is, from the model's own temperature: a dusting where it only just settles, one to seven layers between -3 and -7 C, then a snow block with layers on top down to -12 C. Snow on a tree canopy also snows the ground beneath it. `snow.depth_scaling=false` restores vanilla's single layer.
 - **Hydrology.** Rivers are traced by a fluvial network over the generated elevation, so they run downhill, gather tributaries, and reach the sea. Each reach is shaped to its valley: a channel takes at most 72% of the valley floor and deepens where it is confined, it meanders across floodplains with an amplitude tied to its width and stops meandering where the valley wall rises, and its water sits at the level the banks can hold with a continuous downstream profile. Lakes fill the depressions the drainage finds, wade in from the shore to a bowl-shaped bed, and puddles that are small, shallow and not river-fed are left dry.
 - **Tall worlds.** The terrain uses build heights well beyond vanilla's, scaled by the `World Scale` setting — up to 2032 blocks.
-- **Surface features.** Procedural boulders, hoodoos, arches, sea stacks and similar structures are placed against the real slope and material of the terrain under them.
+- **Surface features API.** Terrain Diffusion ships no surface structures of its own. Companion mods such as Natural Wonders register them through `TerrainDiffusionApi`, and they are placed against the real slope, water and material of the terrain under them (1.21.1).
 - **Caves that reach the terrain.** The 1.20.1 and 1.21.1 builds ship YUNG's Better Caves; on every build, each carver's altitudes and spawn rate are moved into the taller world so caves fill the mountains instead of a band near bedrock. See [Caves](#caves).
 - **A terrain explorer.** `/td-explore` opens a browser map of the generated world for scouting and debugging.
 
@@ -321,8 +321,8 @@ explorer.port=19801
 spawn_search.initial_size=16
 spawn_search.max_size=128
 
-# Procedural surface structures (boulders, hoodoos, arches, ...) placed on top of the terrain.
-# Disable if you only want vanilla features.
+# Surface structures registered by companion mods (Terrain Diffusion ships none of its own).
+# Disable to turn them all off.
 surface_features.enabled=true
 
 # Warm mountain belts: in about a fifth of the world the temperature lapse rate above sea

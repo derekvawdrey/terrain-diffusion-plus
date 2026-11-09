@@ -494,7 +494,7 @@ public final class CoarseDrainageProvider {
         if (!PENDING_DISK_WRITES.add(target)) return;
 
         DISK_WRITER.execute(() -> {
-            Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+            Path temporary = target.resolveSibling(target.getFileName() + "." + ProcessHandle.current().pid() + "." + Thread.currentThread().threadId() + ".tmp"); // unique per writer: several servers may share one cache
             try {
                 Files.createDirectories(target.getParent());
                 try (OutputStream raw = Files.newOutputStream(temporary);

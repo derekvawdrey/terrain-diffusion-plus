@@ -72,6 +72,7 @@ V, B = 'minecraft:', 'biomesoplenty:'
 # fir clearings / highland -> crag; Y: old-growth spruce -> meadow / moor -> gravel), and neighbouring patches differ.
 X = [c('variantNoise', 'gt', 0.12)]
 Y = [c('variantNoise', 'lt', -0.12)]
+MEADOW_MOIST = 0.2   # 2026-11-29: was 0.4; mountain meadows reach into the drier half of the open niche
 WB, WA = 2.0, 1000.0  # base weight, flavour-alternative weight. The competition field is smooth (1800-block patches), so a
                       # merely larger weight still loses wherever its own field runs low; 1000 makes the noise gate decide
                       # inside its patch while volcano (override) still beats it.
@@ -102,12 +103,12 @@ for cls in (COLD, COOL):
     add(V + 'windswept_forest', 3.0, TC_SPARSE + [c('slope', 'gt', 0.38)], cls=cls, bands=(M, S))
     add(V + 'taiga', WB, TC_SPARSE + [c('slope', 'lte', 0.38)], cls=cls, bands=(M, S))
     add(B + 'fir_clearing', WA, TC_SPARSE, X, cls=cls, bands=(M, S))
-    add(V + 'meadow', WB, TC_OPEN + [c('moisture', 'gte', 0.4)], cls=cls, bands=(M, S))
+    add(V + 'meadow', WB, TC_OPEN + [c('moisture', 'gte', MEADOW_MOIST)], cls=cls, bands=(M, S))
     add(V + 'windswept_hills', WB, TC_OPEN + [c('moisture', 'lt', 0.4)], cls=cls, bands=(M, S))
     add(B + 'highland', WA, TC_OPEN + [c('moisture', 'gte', 0.25)], X, cls=cls, bands=(M, S))
-    add(V + 'windswept_gravelly_hills', WB, TC_OPEN, cls=cls, bands=(A,))
+    add(V + 'windswept_hills', WB, TC_OPEN, cls=cls, bands=(A,))
     add(B + 'tundra', WA, TC_OPEN, X, cls=cls, bands=(A,))
-    add(V + 'meadow', WA, TC_OPEN + [c('moisture', 'gte', 0.4), c('slope', 'lte', 0.6)], Y, cls=cls, bands=(A,))
+    add(V + 'meadow', WA, TC_OPEN + [c('moisture', 'gte', MEADOW_MOIST), c('slope', 'lte', 0.6)], Y, cls=cls, bands=(A,))
     add(V + 'stony_peaks', WB, BARE, cls=cls)
     add(B + 'crag', WA, BARE, X, cls=cls)
     add(V + 'windswept_gravelly_hills', WA, BARE, Y, cls=cls)
@@ -129,11 +130,10 @@ add(B + 'woodland', WA, TC_SPARSE, X, cls=T, bands=(M,))
 add(B + 'aspen_glade', WA, TC_SPARSE, Y, cls=T, bands=(M,))
 add(B + 'fir_clearing', WA, TC_SPARSE, X, cls=T, bands=(S,))
 add(V + 'windswept_hills', WA, TC_SPARSE, Y, cls=T, bands=(S,))
-add(V + 'meadow', WB, TC_OPEN + [c('moisture', 'gte', 0.4)], cls=T)
+add(V + 'meadow', WB, TC_OPEN + [c('moisture', 'gte', MEADOW_MOIST)], cls=T)
 add(V + 'windswept_hills', WB, TC_OPEN + [c('moisture', 'lt', 0.4)], cls=T)
 add(B + 'highland', WA, TC_OPEN + [c('moisture', 'gte', 0.25)], X, cls=T)
 add(B + 'rocky_shrubland', WA, TC_OPEN, Y, cls=T, bands=(M, S))
-add(V + 'windswept_gravelly_hills', WA, TC_OPEN, Y, cls=T, bands=(A,))
 add(V + 'stony_peaks', WB, BARE, cls=T)
 add(B + 'jade_cliffs', WA, BARE + [c('moisture', 'gte', 0.3), c('temperatureC', 'gte', 12)], X, cls=T)
 add(B + 'crag', WA, BARE + [c('temperatureC', 'lt', 12)], X, cls=T)
@@ -162,16 +162,12 @@ add(V + 'windswept_gravelly_hills', WA, BARE + [c('moisture', 'gte', 0.35)], Y, 
 for cls in (COLD, COOL, TEMPERATE, WARM):
     add(V + 'windswept_forest', WB, [c('treeCoverage', 'gte', 0.3)], cls=cls, bands=(A1,))
     add(V + 'windswept_hills', WB, [c('treeCoverage', 'gte', 0.3)], cls=cls, bands=(A2,))
-    add(V + 'meadow', WA, [c('treeCoverage', 'gte', 0.3), c('moisture', 'gte', 0.4)], Y, cls=cls, bands=(A2,))
+    add(V + 'meadow', WA, [c('treeCoverage', 'gte', 0.3), c('moisture', 'gte', MEADOW_MOIST)], Y, cls=cls, bands=(A2,))
 
 # ---------------- arid overlay (moisture < 0.2, any non-frozen class): steppe -> gravel -> rock ----------------
 ARID = [c('moisture', 'lt', 0.2), c('temperatureC', 'gte', -5), c('snowy', 'eq', False)]
 OPEN_ANY = [c('treeCoverage', 'lte', 0.01), c('bareSlope', 'eq', False)]
-add(B + 'wasteland_steppe', WA, ARID + OPEN_ANY, X, bands=(M, S))
-add(B + 'cold_desert', WA, ARID + OPEN_ANY + [c('temperatureC', 'lte', 12)], Y, bands=(M, S))
 add(V + 'badlands', WA, ARID + OPEN_ANY + [c('temperatureC', 'gt', 12)], Y, bands=(M, S))
-add(B + 'dryland', WA, ARID + OPEN_ANY + [c('temperatureC', 'gt', 15)], X, bands=(M,))
-add(V + 'windswept_gravelly_hills', WA, ARID + OPEN_ANY, Y, bands=(A,))
 add(B + 'shrubland', WA, ARID + TC_SPARSE, X, bands=(M, S))
 add(V + 'eroded_badlands', WA, ARID + BARE + [c('temperatureC', 'gt', 12)], Y)
 
@@ -185,6 +181,41 @@ add(B + 'hot_springs', 1.0, [c('temperatureC', 'between', -5, 10), c('moisture',
 add(B + 'volcano', 12.0, [c('elevationM', 'gte', 3300)], [c('regionNoise', 'gt', VOLCANIC_REGION), c('variantNoise', 'gt', -0.1)], override=True)
 add(B + 'volcanic_plains', 12.0, [c('elevationM', 'lt', 3300)], [c('regionNoise', 'gt', VOLCANIC_REGION), c('variantNoise', 'gt', -0.1)], override=True)
 
+# ---------------- 2026-11-29 varied mountains (user: "on a mountain I want beauty, not everything is dead") ----------------
+# Open ground used to fall to dead biomes (wasteland steppe, cold desert, gravel) wherever it was dry, and dry is most of
+# a high range, because the model's precipitation collapses inside mountains. Those slots now hold live open biomes, each
+# on its own noise field so several show on one mountainside; dry cliffs get red rock instead of grey.
+NS = [c('snowy', 'eq', False)]
+NF = [c('temperatureC', 'gte', -5)] + NS        # not frozen: the class floor every non-frozen rule above keeps
+DRY = [c('moisture', 'lt', 0.4)]
+def T_(lo, hi=None): return [c('temperatureC', 'gte', lo)] if hi is None else [c('temperatureC', 'between', lo, hi)]
+def N_(var, op, v): return [c(var, op, v)]
+add(V + 'savanna_plateau', WB, NS + TC_OPEN + DRY + T_(8))
+add(V + 'meadow', WA, NF + TC_OPEN + [c('moisture', 'between', 0.1, 0.4), c('temperatureC', 'lt', 12)], N_('flowerNoise', 'gt', 0.15))
+add(V + 'sunflower_plains', WA, NS + TC_OPEN + DRY + T_(6), N_('clearingNoise', 'gt', 0.25))
+add(V + 'eroded_badlands', 4.0, NS + BARE + [c('moisture', 'lt', 0.3)] + T_(6))
+add(V + 'badlands', WA, NS + TC_OPEN + [c('moisture', 'lt', 0.2)] + T_(6), N_('paleNoise', 'gt', 0.2))
+add(V + 'wooded_badlands', WA, NS + TC_OPEN + [c('moisture', 'between', 0.1, 0.4)] + T_(6), N_('paleNoise', 'lt', -0.2))
+add(B + 'prairie', WA, NS + TC_OPEN + DRY + T_(0), X)                       # golden grass: wasteland steppe's old slot
+add(B + 'rocky_shrubland', WA, NF + TC_OPEN + DRY + [c('temperatureC', 'lt', 10)], Y)   # cold desert's old slot
+add(B + 'shrubland', 3.0, NF + TC_OPEN + DRY)
+add(B + 'mediterranean_forest', WA, NS + TC_OPEN + [c('moisture', 'between', 0.1, 0.4)] + T_(10), N_('cherryNoise', 'gt', 0.2))
+add(B + 'lavender_field', WA, NS + TC_OPEN + T_(4, 16), N_('flowerNoise', 'lt', -0.22))
+add(B + 'grassland', WA, NF + TC_OPEN + [c('moisture', 'between', 0.15, 0.6), c('temperatureC', 'lt', 12)], N_('cherryNoise', 'lt', -0.25))
+add(B + 'pasture', WA, NS + TC_OPEN + T_(2, 12), N_('clearingNoise', 'lt', -0.3))
+
+# Frozen ground had one answer per band (snowy slopes, then frozen peaks); these give it several. The treed accents stay
+# below 4600 m on gentle ground, so they read as belts under the summits rather than specks on the peaks.
+FZ = [c('snowy', 'eq', True)]
+FZ_OPEN = FZ + [c('treeCoverage', 'lte', 0.01)]
+add(V + 'ice_spikes', WA, FZ_OPEN + [c('slope', 'lte', 0.6)], N_('flowerNoise', 'gt', 0.15))
+add(V + 'grove', WA, FZ_OPEN + [c('slope', 'lte', 0.6), c('elevationM', 'lte', 4800)], N_('clearingNoise', 'gt', 0.2))
+add(B + 'auroral_garden', WA, FZ_OPEN + [c('slope', 'lte', 0.9), c('elevationM', 'gte', 4600)], N_('paleNoise', 'gt', 0.15))
+add(B + 'wintry_origin_valley', WA, FZ_OPEN + [c('slope', 'lte', 0.6)], N_('cherryNoise', 'gt', 0.2))
+add(B + 'snowblossom_grove', WA, FZ + [c('treeCoverage', 'gte', 0.3), c('elevationM', 'lte', 4600), c('slope', 'lte', 0.6)], N_('flowerNoise', 'lt', -0.32))
+add(B + 'snowy_maple_woods', WA, FZ + [c('treeCoverage', 'gte', 0.3), c('elevationM', 'lte', 4600), c('slope', 'lte', 0.6)], N_('cherryNoise', 'lt', -0.15))
+add(B + 'muskeg', WA, FZ + [c('slope', 'lte', 0.35), c('elevationM', 'lte', 4000)], N_('paleNoise', 'lt', -0.25))
+
 
 def main(res):
     files = {f: json.load(open(os.path.join(res, f))) for f in ('biome_catalog.json', 'biome_catalog_BoP.json')}
@@ -192,7 +223,10 @@ def main(res):
     for f, ents in files.items():
         for e in ents:
             key = e['key']
-            keep = [r for r in e['rules'] if r['zone'] != 'mountain' or key == V + 'cherry_grove']
+            # cherry_grove keeps its own mountain rules, but not a copy of the accent generated below (re-runs would
+            # otherwise append it again each time)
+            keep = [r for r in e['rules'] if r['zone'] != 'mountain'
+                    or (key == V + 'cherry_grove' and r not in RULES.get(key, []))]
             if key in RULES:
                 seen.add(key)
                 keep += RULES[key]

@@ -221,8 +221,7 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
         for (CaveEntry e : caves) {
             var cave = e.rule();
             if (depth < cave.minDepthBelowSurface() || blockY < cave.minY() || blockY > cave.maxY()) continue;
-            float n = valueNoise(cave.biome().hashCode(), blockX / cave.patchBlocks(), blockZ / cave.patchBlocks());
-            float margin = n - RegisteredCaveBiomes.threshold(cave.share());
+            float margin = cavePatchNoise(cave, blockX, blockZ) - RegisteredCaveBiomes.threshold(cave.share());
             if (margin <= bestMargin) continue;
             if (climate == null) {
                 climate = com.github.xandergos.terraindiffusionmc.api.TerrainDiffusionApi.climateAt(blockX, blockZ, Math.max(0, metres));
@@ -234,6 +233,11 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
             bestMargin = margin;
         }
         return best;
+    }
+
+    /** The coarse patch field of a registered cave biome at a block column (shared with the API's patch margin). */
+    static float cavePatchNoise(com.github.xandergos.terraindiffusionmc.api.TerrainDiffusionApi.CaveBiome cave, int blockX, int blockZ) {
+        return valueNoise(cave.biome().hashCode(), blockX / cave.patchBlocks(), blockZ / cave.patchBlocks());
     }
 
     static float valueNoiseForCalibration(float x, float y) {

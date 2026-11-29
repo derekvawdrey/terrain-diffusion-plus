@@ -26,6 +26,15 @@ public final class RegisteredCaveBiomes {
         return true;
     }
 
+    /** {@link TerrainDiffusionApi#caveBiomePatchMargin}: the biome source's patch margin for one registered biome. */
+    public static float patchMargin(net.minecraft.resources.ResourceLocation biome, int blockX, int blockZ) {
+        for (TerrainDiffusionApi.CaveBiome b : ALL) {
+            if (!b.biome().equals(biome)) continue;
+            return TerrainDiffusionBiomeSource.cavePatchNoise(b, blockX, blockZ) - threshold(b.share());
+        }
+        return Float.NaN;
+    }
+
     /** The patch-noise threshold above which a fraction {@code share} of the plane lies. */
     static float threshold(float share) {
         float[] q = quantiles;

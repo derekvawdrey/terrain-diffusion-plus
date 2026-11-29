@@ -80,6 +80,10 @@ N_QUANTILES = 64
 QUANTILE_EPS = 1e-4
 
 
+# BiomeClassifier.STAYS_VEGETATED_VARIANT_MIN (2026-11-29: was 0.3)
+STAYS_VEGETATED_VARIANT_MIN = -0.2
+
+
 def _quantile_percentiles(n=N_QUANTILES, eps=QUANTILE_EPS) -> np.ndarray:
     i = np.arange(n)
     return (eps + i * (1.0 - 2 * eps) / (n - 1)) * 100.0
@@ -310,7 +314,7 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
     treesDense = np.where(slopeMedium, False, treesDense)
     treesRainforest = np.where(slopeMedium, False, treesRainforest)
 
-    staysVegetated = slopeBare & (slope < bareThreshold + 0.35) & (treeMoisture > 0.15) & (variant_noise > 0.3)
+    staysVegetated = slopeBare & (slope < bareThreshold + 0.35) & (treeMoisture > 0.15) & (variant_noise > STAYS_VEGETATED_VARIANT_MIN)
     any_tree2 = treesForest | treesDense | treesRainforest
     treesSparse = np.where(staysVegetated & any_tree2, True, treesSparse)
     slopeBare = np.where(staysVegetated, False, slopeBare)

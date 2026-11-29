@@ -510,12 +510,14 @@ public final class BiomeClassifier {
             treesRainforest = false;
         }
         if (slopeBare) {
-            // Slopes just past the bare threshold in moist/temperate climates sometimes keep
+            // Slopes just past the bare threshold in moist/temperate climates usually keep
             // clinging scrub or trees instead of going fully barren, so mountainsides aren't
             // uniformly rock. Gated by variantNoise for spatially coherent patches (not pixel
-            // jitter) and capped well short of true near-vertical terrain.
+            // jitter) and capped well short of true near-vertical terrain. The gate keeps about
+            // two thirds of such slopes green (variantNoise > -0.2); it used to keep a tenth
+            // (> 0.3), which left steep ranges half bare rock (2026-11-29, varied mountains).
             boolean staysVegetated = slope < bareThreshold + 0.35f && treeMoisture > 0.15f
-                    && variantNoise > 0.3f;
+                    && variantNoise > STAYS_VEGETATED_VARIANT_MIN;
             if (staysVegetated) {
                 slopeBare = false;
                 if (treesForest || treesDense || treesRainforest) treesSparse = true;
@@ -562,6 +564,9 @@ public final class BiomeClassifier {
                 treeMoisture, aridity, treeMoisture, treeCoverage, sparsity, slope, growingSeason,
                 isOcean, hasSnow, slopeBare, mountains, lowland);
     }
+
+    /** variantNoise above which a slope just past the bare threshold keeps its vegetation (see deriveSample). */
+    static final float STAYS_VEGETATED_VARIANT_MIN = -0.2f;
 
     /** The zone {@code classifyPixel} dispatches this sample to (before the bareSlope pass). */
     public static String zoneFor(TerrainClimateSample sample, boolean coastline) {

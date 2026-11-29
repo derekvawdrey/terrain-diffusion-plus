@@ -50,7 +50,7 @@ public final class CoarseDrainageProvider {
     private static final Logger LOG = LoggerFactory.getLogger(CoarseDrainageProvider.class);
 
     /** Increment when the coarse drainage output becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 3;
+    private static final int ALGORITHM_VERSION = 5; // 5: wider warm-mountain belts; 4: lapse rate clamp (climate.steepest_lapse_c_per_km)
     private static final int DISK_FORMAT_VERSION = 1;
     private static final int DISK_MAGIC = 0x54444344; // TDCD
     private static final int IO_BUFFER_SIZE = 4 * 1024 * 1024;
@@ -494,7 +494,7 @@ public final class CoarseDrainageProvider {
         if (!PENDING_DISK_WRITES.add(target)) return;
 
         DISK_WRITER.execute(() -> {
-            Path temporary = target.resolveSibling(target.getFileName() + "." + ProcessHandle.current().pid() + "." + Thread.currentThread().threadId() + ".tmp"); // unique per writer: several servers may share one cache
+            Path temporary = target.resolveSibling(target.getFileName() + "." + ProcessHandle.current().pid() + "." + Thread.currentThread().getId() + ".tmp"); // unique per writer: several servers may share one cache
             try {
                 Files.createDirectories(target.getParent());
                 try (OutputStream raw = Files.newOutputStream(temporary);
@@ -530,6 +530,7 @@ public final class CoarseDrainageProvider {
 
     private Path diskPath(TileKey key) {
         return diskCacheRoot
+                .resolve(WorldgenCacheKey.get())
                 .resolve("seed-" + Long.toUnsignedString(key.seed(), 16))
                 .resolve("scale-" + key.scale())
                 .resolve(key.superI() + "_" + key.superJ() + ".tdc");

@@ -1,7 +1,7 @@
 {
   "dimensions": {
     "minecraft:overworld": {
-      "type": "terrain-diffusion-mc:terrain_diffusion",
+      "type": "terrain-diffusion-mc:terrain_diffusion_scale_3",
       "generator": {
         "type": "minecraft:noise",
         "settings": "terrain-diffusion-mc:terrain_diffusion",

@@ -61,6 +61,13 @@ LAPSE_FALLBACK_BETA = -0.0065
 REGION_NOISE_MAX = 0.73
 WARM_REGION_THRESHOLD = 0.2
 WARM_REGION_BETA_MAX_CAP = 0.008
+# Warm mountain belts (LaplacianUtils.warmMountainBeta, climate.warm_mountains.*): where regionNoise is
+# above WARM_MOUNTAIN_NOISE_LOW the lapse slope is eased towards WARM_MOUNTAIN_TARGET_BETA, fully from
+# WARM_MOUNTAIN_NOISE_HIGH. Bounds as shipped 2026-11-28 (0.02 / 0.15: ~46% of the world partly, ~26%
+# fully); set WARM_MOUNTAIN_TARGET_BETA = None to model the feature switched off.
+WARM_MOUNTAIN_NOISE_LOW = 0.02
+WARM_MOUNTAIN_NOISE_HIGH = 0.15
+WARM_MOUNTAIN_TARGET_BETA = -0.0015
 
 # ---- Slope calibration (approximation -- see module docstring, gap #2) ----
 SLOPE_GAMMA_SHAPE = 1.2
@@ -219,6 +226,9 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
     region_noise = fam("regionNoise").sample(rng, n)
     beta_max = warm_region_beta_max(region_noise)
     beta = np.clip(LAPSE_FALLBACK_BETA, LAPSE_BETA_MIN, beta_max)
+    if WARM_MOUNTAIN_TARGET_BETA is not None:
+        w = _smoothstep((region_noise - WARM_MOUNTAIN_NOISE_LOW) / (WARM_MOUNTAIN_NOISE_HIGH - WARM_MOUNTAIN_NOISE_LOW))
+        beta = np.where(WARM_MOUNTAIN_TARGET_BETA > beta, beta + w * (WARM_MOUNTAIN_TARGET_BETA - beta), beta)
     # np.clip(scalar_within_range, lo, hi_array) broadcasts; fallback beta (-0.0065) always sits
     # inside [betaMin, 0] so this only matters at all when beta_max rises into warm regions,
     # otherwise it's just the fallback constant.

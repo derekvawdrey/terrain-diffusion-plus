@@ -33,7 +33,7 @@ public final class TerrainDiffusionApi {
     private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc");
 
     /** API revision; bumped whenever something here is added or changes meaning. */
-    public static final int API_VERSION = 1;
+    public static final int API_VERSION = 2;   // 2: registerCaveBiome
 
     /** Adds a surface feature placer. Returns false (and logs) if worldgen has already started. */
     public static boolean registerSurfacePlacer(SurfaceFeaturePlacer placer) {
@@ -41,6 +41,33 @@ public final class TerrainDiffusionApi {
     }
 
     /** Adds an underground feature placer. Returns false (and logs) if worldgen has already started. */
+    /**
+     * A cave biome another mod places below Terrain Diffusion's surface (the biome itself is the mod's data-pack biome).
+     *
+     * @param biome                 the biome's id, e.g. {@code td_caves:fungal_caves}
+     * @param minTempC              the column's climate range: temperature at its surface height, C ...
+     * @param maxTempC              ... up to this
+     * @param minPrecipMm           yearly precipitation range, mm ...
+     * @param maxPrecipMm           ... up to this
+     * @param minDepthBelowSurface  blocks below the surface where it may start
+     * @param minY                  absolute height range ...
+     * @param maxY                  ... up to this
+     * @param share                 fraction (0..1) of the eligible underground its patches cover
+     * @param patchBlocks           typical patch width in blocks (e.g. 256)
+     */
+    public record CaveBiome(net.minecraft.resources.ResourceLocation biome, float minTempC, float maxTempC,
+                            float minPrecipMm, float maxPrecipMm, int minDepthBelowSurface, int minY, int maxY,
+                            float share, float patchBlocks) {}
+
+    /**
+     * Adds a cave biome to Terrain Diffusion worlds (call during mod initialisation, before worlds load). Registered cave
+     * biomes are placed before the pack's own table (which still supplies lush caves, dripstone caves and the deep dark
+     * in thinned patches). Returns false if that biome was already registered.
+     */
+    public static boolean registerCaveBiome(CaveBiome biome) {
+        return com.github.xandergos.terraindiffusionmc.world.RegisteredCaveBiomes.register(biome);
+    }
+
     public static boolean registerUndergroundPlacer(UndergroundFeaturePlacer placer) {
         return SurfaceFeatureRegistry.registerUnderground(placer);
     }

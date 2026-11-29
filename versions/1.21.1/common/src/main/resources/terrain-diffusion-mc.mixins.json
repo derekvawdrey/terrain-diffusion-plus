@@ -13,6 +13,7 @@
     "LevelStemMixin",
     "MinecraftServerMixin",
     "NoiseBasedChunkGeneratorMixin",
+    "NoiseFillBoundMixin",
     "SnowAndFreezeFeatureMixin",
     "UniformHeightAccessor",
     "WorldDimensionsMixin"

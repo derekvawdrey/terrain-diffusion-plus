@@ -4,7 +4,7 @@ import net.minecraft.server.level.ServerLevel;
 
 /** Runtime access for world-scoped terrain generation settings. */
 public final class WorldScaleManager {
-    public static final int DEFAULT_SCALE = 2;
+    public static final int DEFAULT_SCALE = 3;
     private static final int MIN_SCALE = 1;
     public static final int MAX_SCALE = 6;
     public static final float MINIMUM_SOURCE_ELEVATION_METERS = 775.0f;

@@ -151,6 +151,10 @@ def render(
     lines.append(f"- Shannon entropy: {dm.shannon_entropy:.3f}")
     lines.append(f"- HHI concentration: {dm.hhi:.4f} (higher = more concentrated in few biomes)")
     lines.append(f"- Distinct biomes actually reached: {dm.n_biomes_present} / {len(catalog.settlements)}")
+    for zname, zf in mc_result["area_fractions"].by_zone.items():
+        if zf:
+            zm = mc.diversity_metrics(zf)
+            lines.append(f"- {zname} zone: effective number {zm.effective_number_of_biomes:.2f} over {zm.n_biomes_present} biomes")
     lines.append("")
 
     lines.append("### 3c. Cross-tier collision rates")

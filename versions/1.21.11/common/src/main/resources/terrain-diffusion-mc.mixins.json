@@ -11,6 +11,7 @@
     "FarLookupHeightMixin",
     "MinecraftServerMixin",
     "NoiseBasedChunkGeneratorMixin",
+    "NoiseFillBoundMixin",
     "SnowAndFreezeFeatureMixin",
     "UniformHeightAccessor"
   ],

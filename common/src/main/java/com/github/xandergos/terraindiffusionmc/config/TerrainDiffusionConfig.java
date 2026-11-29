@@ -48,6 +48,8 @@ public final class TerrainDiffusionConfig {
     private static final boolean DEFAULT_WARM_MOUNTAINS_ENABLED = true;
     /** C per km the warm-mountain belts ease the lapse rate towards; -6.5 is the normal rate. */
     private static final float DEFAULT_WARM_MOUNTAIN_LAPSE_C_PER_KM = -1.5f;
+    /** Steepest lapse rate the climate regression may return, C per km (it used to allow -12). */
+    private static final float DEFAULT_STEEPEST_LAPSE_C_PER_KM = -6.5f;
 
     static {
         loadDefaults();
@@ -374,6 +376,16 @@ public final class TerrainDiffusionConfig {
         return readString("coarse_drainage.disk_cache.namespace", "default");
     }
 
+    /**
+     * Whether the noise fill stops at the highest block the terrain, sea, aquifers and structure
+     * beards can reach, instead of evaluating density for the whole ~800-block column. {@code true}
+     * (default) and {@code false}; {@code verify} fills the full column and logs any chunk that
+     * has non-air blocks above the bound. Generated terrain is identical either way.
+     */
+    public static String boundedNoiseFill() {
+        return readString("worldgen.bounded_noise_fill", "true");
+    }
+
     /** Global kill switch for surface structures registered by companion mods. */
     public static boolean surfaceFeaturesEnabled() {
         return readBoolean("surface_features.enabled", DEFAULT_SURFACE_FEATURES_ENABLED);
@@ -511,6 +523,18 @@ public final class TerrainDiffusionConfig {
     public static float warmMountainLapseCPerKm() {
         return readFloatInRange("climate.warm_mountains.lapse_c_per_km",
                 DEFAULT_WARM_MOUNTAIN_LAPSE_C_PER_KM, -12f, 12f);
+    }
+
+    /**
+     * The steepest rate at which temperature may fall with height, in C per km. The climate regression fits a slope
+     * per area from the model's own temperature and elevation; where regional climate differences leak into that fit
+     * it comes out far steeper than real air (dry air cools at most ~9.8 C/km, a typical atmosphere ~6.5), and every
+     * peak above the smoothed coarse terrain turned to snow even over hot deserts. Default -6.5: mountains never cool
+     * faster than the standard atmosphere. -12 restores the old behaviour. Changes biomes and river carving: pick it
+     * before creating a world.
+     */
+    public static float steepestLapseCPerKm() {
+        return readFloatInRange("climate.steepest_lapse_c_per_km", DEFAULT_STEEPEST_LAPSE_C_PER_KM, -12f, -3f);
     }
 
     private static void loadDefaults() {

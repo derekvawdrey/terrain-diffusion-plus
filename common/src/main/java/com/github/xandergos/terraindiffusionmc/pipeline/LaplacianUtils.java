@@ -264,7 +264,7 @@ public final class LaplacianUtils {
         float[][][] result = new float[2][outH][outW];
 
         float fallbackBeta = FALLBACK_LAPSE_BETA;
-        float betaMin = -0.012f;
+        float betaMin = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.steepestLapseCPerKm() / 1000f;
         float eps = 1e-6f;
         int pad = (win - 1) / 2;
         float warmTarget = warmMountainTargetBeta();
@@ -313,10 +313,10 @@ public final class LaplacianUtils {
     public static final float FALLBACK_LAPSE_BETA = -0.0065f;
 
     /** Below this regionNoise a position is outside every warm-mountain belt (weight 0). */
-    private static final float WARM_MOUNTAIN_NOISE_LOW = 0.20f;
+    private static final float WARM_MOUNTAIN_NOISE_LOW = 0.02f;   // was 0.20 (user 2026-11-28: big ranges should be varied, some warm)
 
     /** At and above this regionNoise a warm-mountain belt is at full strength (weight 1). */
-    private static final float WARM_MOUNTAIN_NOISE_HIGH = 0.35f;
+    private static final float WARM_MOUNTAIN_NOISE_HIGH = 0.15f;  // was 0.35
 
     /**
      * Lapse rate the warm-mountain belts ease towards, in C per metre, or NaN when the feature
@@ -333,7 +333,8 @@ public final class LaplacianUtils {
      * positive tail of {@link BiomeClassifier#sampleRegionNoise}, zero below
      * {@link #WARM_MOUNTAIN_NOISE_LOW} and one from {@link #WARM_MOUNTAIN_NOISE_HIGH} up. Measured
      * over a 200 km square, regionNoise exceeds 0.20 on about a fifth of the world and 0.35 on
-     * about 7%, so belts are a minority of the map and their edges are several kilometres wide.
+     * about 7%. With the bounds at 0.02 / 0.15 (2026-11-28) roughly half the world is in a belt and about a quarter at
+     * full strength, so high ranges come out a mix of warm and frozen; belts are still a minority of the map and their edges are several kilometres wide.
      */
     public static float warmMountainWeight(float worldX, float worldZ) {
         float n = BiomeClassifier.sampleRegionNoise(worldX, worldZ);

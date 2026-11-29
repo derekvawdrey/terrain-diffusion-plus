@@ -36,7 +36,7 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 20; // 20: big deep arid basins hold water; 19: arid unfed basins stay dry; 18: wet-climate river taper; 17: catalog gaps closed, landform slope, seam-safe lakes
+    private static final int ALGORITHM_VERSION = 22; // 22: wider warm-mountain belts (0.02/0.15); 21: lapse rate never steeper than climate.steepest_lapse_c_per_km (-6.5); 20: big deep arid basins hold water; 19: arid unfed basins stay dry; 18: wet-climate river taper; 17: catalog gaps closed, landform slope, seam-safe lakes
     private static final int DISK_FORMAT_VERSION = 3;
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */
@@ -421,7 +421,7 @@ public final class HydrologyProvider {
         if (!PENDING_DISK_WRITES.add(target)) return;
 
         DISK_WRITER.execute(() -> {
-            Path temporary = target.resolveSibling(target.getFileName() + "." + ProcessHandle.current().pid() + "." + Thread.currentThread().threadId() + ".tmp"); // unique per writer: several servers may share one cache
+            Path temporary = target.resolveSibling(target.getFileName() + "." + ProcessHandle.current().pid() + "." + Thread.currentThread().getId() + ".tmp"); // unique per writer: several servers may share one cache
             try {
                 Files.createDirectories(target.getParent());
                 try (OutputStream raw = Files.newOutputStream(temporary);
@@ -464,6 +464,7 @@ public final class HydrologyProvider {
     private Path diskPath(TileKey key) {
         String seedDirectory = "seed-" + Long.toUnsignedString(key.seed, 16);
         return diskCacheRoot
+                .resolve(WorldgenCacheKey.get())
                 .resolve(seedDirectory)
                 .resolve("scale-" + key.scale)
                 .resolve(key.blockLowAltitudeSources ? "sources-min-775m" : "sources-unrestricted")

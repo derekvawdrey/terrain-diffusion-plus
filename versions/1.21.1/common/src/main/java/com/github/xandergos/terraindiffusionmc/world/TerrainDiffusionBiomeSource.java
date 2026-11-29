@@ -44,6 +44,9 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
     private volatile Map<Short, Holder<Biome>> biomeIndexMap = null;
     /** The subset of {@link #biomeIndexMap} this source will actually ever return. */
     private volatile List<Holder<Biome>> possibleBiomes = null;
+    /** {@link RegisteredCaveBiomes#ALL} with their resolved biomes (rules whose biome is missing left out). */
+    private record CaveEntry(com.github.xandergos.terraindiffusionmc.api.TerrainDiffusionApi.CaveBiome rule, Holder<Biome> biome) {}
+    private volatile List<CaveEntry> registeredCaves = List.of();
     /** Which {@link OverworldBiomeDelegate} generation {@link #possibleBiomes} was built against. */
     private volatile int delegateStamp = -1;
 
@@ -93,6 +96,15 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
             for (Holder<Biome> underground : OverworldBiomeDelegate.undergroundBiomes()) {
                 if (!possible.contains(underground)) possible.add(underground);
             }
+            // Cave biomes other mods registered through the API (overworld biomes by contract).
+            List<CaveEntry> caves = new ArrayList<>();
+            for (var cave : RegisteredCaveBiomes.ALL) {
+                var holder = biomeLookup.get(ResourceKey.create(Registries.BIOME, cave.biome()));
+                if (holder.isEmpty()) continue;
+                caves.add(new CaveEntry(cave, holder.get()));
+                if (!possible.contains(holder.get())) possible.add(holder.get());
+            }
+            registeredCaves = List.copyOf(caves);
             possibleBiomes = Collections.unmodifiableList(possible);
             biomeIndexMap = Collections.unmodifiableMap(resolved);
             delegateStamp = stamp;
@@ -158,11 +170,14 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
             int localZ = Math.max(0, Math.min(data.height - 1, blockZ - blockStartZ));
             short surfaceBiomeIndex = data.biomeIndexes[localZ][localX];
 
+            Holder<Biome> registered = registeredCaveBiome(data, localX, localZ, blockX, blockY, blockZ);
+            if (registered != null) return registered;
+
             Holder<Biome> surfaceBiome = biomeIndexMap.get(surfaceBiomeIndex);
             if (surfaceBiome != null) {
                 Holder<Biome> delegated = delegatedUndergroundBiome(
                         data, localX, localZ, blockX, blockZ, blockY, surfaceBiome);
-                if (delegated != null) return delegated;
+                if (delegated != null && keepDelegatedCaveBiome(delegated, blockX, blockZ)) return delegated;
             }
 
             short caveBiomeIndex = selectUndergroundBiome(data, localX, localZ, blockX, blockZ, surfaceBiomeIndex, blockY);
@@ -192,6 +207,59 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
                 regionNoise(CONTINENTALNESS_JITTER_NOISE_SEED, blockX, blockZ),
                 regionNoise(WEIRDNESS_JITTER_NOISE_SEED, blockX, blockZ));
     }
+
+    /** The registered cave biome whose patch this underground block lies deepest inside, or null. */
+    private Holder<Biome> registeredCaveBiome(HeightmapData data, int localX, int localZ, int blockX, int blockY, int blockZ) {
+        List<CaveEntry> caves = registeredCaves;
+        if (caves.isEmpty()) return null;
+        short metres = data.heightmap[localZ][localX];
+        int depth = HeightConverter.convertToMinecraftHeight(metres) - blockY;
+        if (depth < CAVE_BIOME_MIN_DEPTH) return null;
+        com.github.xandergos.terraindiffusionmc.api.TerrainDiffusionApi.ClimateSample climate = null;
+        Holder<Biome> best = null;
+        float bestMargin = 0f;
+        for (CaveEntry e : caves) {
+            var cave = e.rule();
+            if (depth < cave.minDepthBelowSurface() || blockY < cave.minY() || blockY > cave.maxY()) continue;
+            float n = valueNoise(cave.biome().hashCode(), blockX / cave.patchBlocks(), blockZ / cave.patchBlocks());
+            float margin = n - RegisteredCaveBiomes.threshold(cave.share());
+            if (margin <= bestMargin) continue;
+            if (climate == null) {
+                climate = com.github.xandergos.terraindiffusionmc.api.TerrainDiffusionApi.climateAt(blockX, blockZ, Math.max(0, metres));
+                if (!climate.isAvailable()) return null;
+            }
+            float t = climate.temperatureC(), p = climate.precipitationMm();
+            if (t < cave.minTempC() || t > cave.maxTempC() || p < cave.minPrecipMm() || p > cave.maxPrecipMm()) continue;
+            best = e.biome();
+            bestMargin = margin;
+        }
+        return best;
+    }
+
+    static float valueNoiseForCalibration(float x, float y) {
+        return valueNoise(12345, x, y);
+    }
+
+    /**
+     * The pack's table hands out lush caves and dripstone caves over wide areas (on a Biomes O' Plenty world dripstone
+     * filled a quarter of the underground and lush and dripstone patches turned up under most humid or inland land),
+     * so the same two cave looks repeated everywhere, and the deep dark took another 15% (user: "I don't want deep dark
+     * everywhere"). Keep each only inside its own coarse patches -- about a third of
+     * the area it would have claimed for lush caves, two fifths for dripstone -- and let the surface biome, the deep
+     * dark and other mods' cave biomes have the rest.
+     */
+    private static boolean keepDelegatedCaveBiome(Holder<Biome> biome, int blockX, int blockZ) {
+        if (biome.is(Biomes.LUSH_CAVES)) return regionNoise(LUSH_THIN_NOISE_SEED, blockX, blockZ) > LUSH_THIN_THRESHOLD;
+        if (biome.is(Biomes.DRIPSTONE_CAVES)) return regionNoise(DRIPSTONE_THIN_NOISE_SEED, blockX, blockZ) > DRIPSTONE_THIN_THRESHOLD;
+        if (biome.is(Biomes.DEEP_DARK)) return regionNoise(DEEP_DARK_THIN_NOISE_SEED, blockX, blockZ) > DEEP_DARK_THIN_THRESHOLD;
+        return true;
+    }
+
+    private static final int LUSH_THIN_NOISE_SEED = 40417, DRIPSTONE_THIN_NOISE_SEED = 52981, DEEP_DARK_THIN_NOISE_SEED = 27751;
+    /** valueNoise exceeds 0.25 on ~30% of the area and 0.10 on ~40% (see the thresholds below). */
+    private static final float LUSH_THIN_THRESHOLD = 0.25f, DRIPSTONE_THIN_THRESHOLD = 0.10f;
+    /** The deep dark (15% of a Biomes O' Plenty world's underground) becomes rare pockets: the far tail of the field. */
+    private static final float DEEP_DARK_THIN_THRESHOLD = 0.45f;
 
     /**
      * Selects the biome for a position below the terrain surface.
@@ -249,7 +317,7 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
 
     // Thresholds are the fraction of eligible area each biome covers: ~30%, ~40% and ~30%.
     private static final int DEEP_DARK_NOISE_SEED = 55678;
-    private static final float DEEP_DARK_THRESHOLD = 0.25f;
+    private static final float DEEP_DARK_THRESHOLD = 0.45f;   // rare pockets (was 0.25, ~30% of the eligible floor)
     private static final int LUSH_CAVES_NOISE_SEED = 91027;
     private static final float LUSH_CAVES_THRESHOLD = 0.10f;
     private static final int DRIPSTONE_NOISE_SEED = 33419;

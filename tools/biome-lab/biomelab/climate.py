@@ -81,10 +81,10 @@ QUANTILE_EPS = 1e-4
 
 
 # BiomeClassifier.MOUNTAIN_STAYS_VEGETATED_* (2026-11-29): above 2500 m a bare-threshold slope keeps its vegetation
-# where the snow noise is above -0.52 (3/4 of the field) and it is within 0.4 of the threshold; below 2500 m the old
-# gate (variantNoise > 0.3, within 0.35) stays.
-MOUNTAIN_STAYS_VEGETATED_SPAN = 0.4
-MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN = -0.52
+# where the snow noise is above a threshold that climbs linearly from -1.0 just past the bare threshold to 0.4 at 0.5
+# past it; below 2500 m the old gate (variantNoise > 0.3, within 0.35) stays.
+MOUNTAIN_STAYS_VEGETATED_SPAN = 0.5
+MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN, MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MAX = -1.0, 0.4
 
 
 def _quantile_percentiles(n=N_QUANTILES, eps=QUANTILE_EPS) -> np.ndarray:
@@ -319,7 +319,9 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
 
     staysVegetated = slopeBare & (treeMoisture > 0.15) & np.where(
         altM > 2500.0,
-        (slope < bareThreshold + MOUNTAIN_STAYS_VEGETATED_SPAN) & (snow_noise > MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN),
+        ((slope - bareThreshold) / MOUNTAIN_STAYS_VEGETATED_SPAN < 1.0)
+        & (snow_noise > MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN + (MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MAX
+           - MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN) * (slope - bareThreshold) / MOUNTAIN_STAYS_VEGETATED_SPAN),
         (slope < bareThreshold + 0.35) & (variant_noise > 0.3))
     any_tree2 = treesForest | treesDense | treesRainforest
     treesSparse = np.where(staysVegetated & any_tree2, True, treesSparse)

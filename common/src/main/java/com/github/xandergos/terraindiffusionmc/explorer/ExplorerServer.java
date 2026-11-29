@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeRule;
 import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeSettlement;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
+import com.github.xandergos.terraindiffusionmc.pipeline.LaplacianUtils;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -808,6 +809,7 @@ public final class ExplorerServer {
      * Channels 0 and 1: undo signed-sqrt (sign(v) * v^2).
      */
     private static float[] coarseChannel(int ci0, int ci1, int cj0, int cj1, int channel) throws Exception {
+        if (channel == 2) return coarseSurfaceTemperature(ci0, ci1, cj0, cj1);
         FloatTensor slice = LocalTerrainProvider.getPipelineCoarse(ci0, cj0, ci1, cj1);
         int H = ci1 - ci0, W = cj1 - cj0;
         float[] result = new float[H * W];
@@ -816,6 +818,47 @@ public final class ExplorerServer {
             float raw = (w > 1e-8f) ? slice.data[channel * H * W + i] / w : 0f;
             // Channels 0 (elev) and 1 (p5): signed-sqrt → real units via sign(v)*v^2
             result[i] = (channel <= 1) ? (float) (Math.signum(raw) * raw * raw) : raw;
+        }
+        return result;
+    }
+
+    /** Lapse-rate regression window, as in {@code WorldPipeline}'s climate stage. */
+    private static final int LAPSE_WINDOW = 15;
+
+    /**
+     * The coarse Temp channel as the world uses it: the model's temperature re-projected through
+     * the same windowed lapse-rate regression and warm-mountain belts as the native climate stage
+     * ({@link LaplacianUtils#localBaselineTemperature}), evaluated at each cell's mean elevation.
+     * The raw model channel ignores the belts, so every high range read frozen on the map while
+     * the world built warm ones.
+     */
+    private static float[] coarseSurfaceTemperature(int ci0, int ci1, int cj0, int cj1) throws Exception {
+        int pad = (LAPSE_WINDOW - 1) / 2;
+        int pi0 = ci0 - pad, pj0 = cj0 - pad;
+        int pH = ci1 - ci0 + 2 * pad, pW = cj1 - cj0 + 2 * pad;
+        FloatTensor slice = LocalTerrainProvider.getPipelineCoarse(pi0, pj0, ci1 + pad, cj1 + pad);
+        int plane = pH * pW;
+        float[][] temp = new float[pH][pW];
+        float[][] elev = new float[pH][pW];
+        for (int r = 0; r < pH; r++) {
+            for (int c = 0; c < pW; c++) {
+                int i = r * pW + c;
+                float w = slice.data[6 * plane + i];
+                float e = (w > 1e-6f) ? slice.data[i] / w : 0f;
+                float positive = Math.max(0f, e);
+                elev[r][c] = positive * positive;
+                temp[r][c] = (w > 1e-6f) ? slice.data[2 * plane + i] / w : 0f;
+            }
+        }
+        float blocksPerCoarseCell = 256f * Math.max(1, WorldScaleManager.getCurrentScale());
+        float[][][] lbt = LaplacianUtils.localBaselineTemperature(
+                temp, elev, LAPSE_WINDOW, 0.02f, pi0, pj0, blocksPerCoarseCell);
+        int H = ci1 - ci0, W = cj1 - cj0;
+        float[] result = new float[H * W];
+        for (int r = 0; r < H; r++) {
+            for (int c = 0; c < W; c++) {
+                result[r * W + c] = lbt[0][r][c] + lbt[1][r][c] * elev[r + pad][c + pad];
+            }
         }
         return result;
     }

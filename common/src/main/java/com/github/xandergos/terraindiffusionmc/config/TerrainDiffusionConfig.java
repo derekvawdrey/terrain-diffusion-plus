@@ -42,6 +42,7 @@ public final class TerrainDiffusionConfig {
     private static final boolean DEFAULT_BUNDLED_CAVE_MOD_ENABLED = true;
     private static final boolean DEFAULT_CARVERS_REACH_SUMMITS = true;
     private static final boolean DEFAULT_SNOW_DEPTH_SCALING = true;
+    private static final boolean DEFAULT_SNOW_ALTITUDE_COOLING = false;
     private static final int DEFAULT_SNOW_MAX_LAYERS_OVER_VEGETATION = 6;
     private static final boolean DEFAULT_MOUNTAIN_CAVERNS = true;
     private static final float DEFAULT_MOUNTAIN_CAVERN_CHANCE_PERCENT = 30f;
@@ -437,6 +438,19 @@ public final class TerrainDiffusionConfig {
      */
     public static boolean snowDepthScaling() {
         return readBoolean("snow.depth_scaling", DEFAULT_SNOW_DEPTH_SCALING);
+    }
+
+    /**
+     * Whether vanilla's altitude cooling applies on top of the biome's temperature. Vanilla lowers
+     * a biome's temperature above y 80, so a temperate mountain biome snows once it is high
+     * enough. Terrain Diffusion already picks each biome for the model's temperature at that
+     * height, and its catalog puts the cool mountain biomes (windswept hills, cold desert, ...)
+     * only on ground it calls not snowy, so cooling them again buried warm ranges in snow.
+     * Off (the default): a biome snows only where its own temperature says so. Affects snow and
+     * ice placed by world generation and the weather at a position.
+     */
+    public static boolean snowAltitudeCooling() {
+        return readBoolean("snow.altitude_cooling", DEFAULT_SNOW_ALTITUDE_COOLING);
     }
 
     /**

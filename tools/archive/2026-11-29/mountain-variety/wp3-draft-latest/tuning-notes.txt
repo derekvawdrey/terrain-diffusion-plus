@@ -1,0 +1,29 @@
+== G0 0.05 coarseW 0.65
+--- design tiles (1024 blocks round each range centre, land >= 2500 m, rivers out)
+A warm dry    >=1%: 12  eff   8.5  largest  32%  rock/dead   2%  plain snow   0%  (px 927900)
+B cold wet    >=1%: 12  eff  10.2  largest  21%  rock/dead   0%  plain snow  48%  (px 989703)
+C warm mixed  >=1%: 12  eff   8.3  largest  30%  rock/dead   5%  plain snow   0%  (px 1036248)
+D cool steep  >=1%: 10  eff   8.9  largest  20%  rock/dead  22%  plain snow   0%  (px 1016873)
+POOLED        >=1%: 23  eff  22.6  largest  16%  rock/dead   8%  plain snow  12%  (px 3970724)
+== G0 0.05 coarseW 0.4
+--- design tiles (1024 blocks round each range centre, land >= 2500 m, rivers out)
+A warm dry    >=1%: 17  eff  13.4  largest  23%  rock/dead   8%  plain snow   0%  (px 927900)
+B cold wet    >=1%: 12  eff  10.3  largest  20%  rock/dead   0%  plain snow  47%  (px 989703)
+C warm mixed  >=1%: 14  eff  10.2  largest  26%  rock/dead   4%  plain snow   0%  (px 1036248)
+D cool steep  >=1%: 10  eff   8.8  largest  21%  rock/dead  23%  plain snow   0%  (px 1016873)
+POOLED        >=1%: 23  eff  25.5  largest  14%  rock/dead   9%  plain snow  12%  (px 3970724)
+== G0 0.12 coarseW 0.65
+--- design tiles (1024 blocks round each range centre, land >= 2500 m, rivers out)
+A warm dry    >=1%: 15  eff   9.4  largest  32%  rock/dead   6%  plain snow   0%  (px 927900)
+B cold wet    >=1%: 12  eff  10.4  largest  19%  rock/dead   0%  plain snow  47%  (px 989703)
+C warm mixed  >=1%: 14  eff   8.6  largest  29%  rock/dead   5%  plain snow   0%  (px 1036248)
+D cool steep  >=1%: 10  eff   8.7  largest  21%  rock/dead  22%  plain snow   0%  (px 1016873)
+POOLED        >=1%: 22  eff  23.0  largest  16%  rock/dead   8%  plain snow  12%  (px 3970724)
+== G0 0.12 coarseW 0.4
+--- design tiles (1024 blocks round each range centre, land >= 2500 m, rivers out)
+A warm dry    >=1%: 15  eff  13.3  largest  22%  rock/dead   9%  plain snow   0%  (px 927900)
+B cold wet    >=1%: 12  eff  10.4  largest  19%  rock/dead   0%  plain snow  46%  (px 989703)
+C warm mixed  >=1%: 14  eff  10.7  largest  25%  rock/dead   4%  plain snow   0%  (px 1036248)
+D cool steep  >=1%: 10  eff   8.8  largest  21%  rock/dead  23%  plain snow   0%  (px 1016873)
+POOLED        >=1%: 23  eff  26.0  largest  14%  rock/dead   9%  plain snow  12%  (px 3970724)
+== G0 0.2 coarseW 0.65

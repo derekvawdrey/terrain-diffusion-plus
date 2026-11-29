@@ -1,0 +1,39 @@
+==============================================================
+1. biome-lab: static validators + Monte Carlo
+==============================================================
+Static validators: 0 dead condition(s), 0 redundant condition(s) across 0 biome(s)
+Running Monte Carlo with 2,000,000 samples (seed=0)...
+Monte Carlo done. Effective # biomes: 23.41, distinct biomes reached: 109/124
+30 biome(s) below the 0.050% encounterability bar.
+247 rule(s) individually valid but compounding to a joint pass rate below 0.50%.
+Report written to /tmp/claude-1000/-home-derek-IdeaProjects-terrain-diffusion-plus/a3cdd135-64d4-4707-b9fe-27fdc467314d/scratchpad/agents/mountain-variety/lab/base/final.md
+
+==============================================================
+2. Surface-biome reachability
+==============================================================
+surface biomes: 49   at/above 0.05% bar: 40   below bar: 9   never spawn: 0
+
+BELOW BAR:
+    0.003%  minecraft:mushroom_fields
+    0.007%  minecraft:snowy_beach
+    0.008%  minecraft:jagged_peaks
+    0.013%  minecraft:mangrove_swamp
+    0.014%  minecraft:stony_shore
+    0.025%  minecraft:ice_spikes
+    0.025%  minecraft:windswept_gravelly_hills
+    0.037%  minecraft:frozen_ocean
+    0.039%  minecraft:beach
+
+==============================================================
+3. Candidate-filter soundness (explorer 'Show on Map')
+==============================================================
+minecraft:deep_frozen_ocean                ocean          9578        0  
+minecraft:stony_shore                      beach           249        0  
+minecraft:snowy_beach                      beach           151        0  
+minecraft:basalt_deltas                    bareSlope       215        0  
+
+PASS: every emitted range is sound on non-temperature channels (temperature divergence is the disclosed un-lapsed-map caveat).
+
+==============================================================
+verdict: reachability rc=1  soundness rc=0
+==============================================================

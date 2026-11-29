@@ -217,6 +217,13 @@ add(B + 'snowy_maple_woods', WA, FZ + [c('treeCoverage', 'gte', 0.3), c('elevati
 add(B + 'muskeg', WA, FZ + [c('slope', 'lte', 0.35), c('elevationM', 'lte', 4000)], N_('paleNoise', 'lt', -0.25))
 
 
+# Green cliffs (2026-11-29, WP2): most steep mountain slopes past the bare threshold now keep their vegetation
+# (BiomeClassifier.deriveSample), which took the moist cliffs out of jade cliffs' rock slot. Jade cliffs is itself a
+# wooded cliff biome, so on warm, moist ground it keeps that slot on the steep slopes that stayed green too.
+STEEP_GREEN = [c('bareSlope', 'eq', False), c('slope', 'gte', 0.8), c('moisture', 'gte', 0.3)]
+add(B + 'jade_cliffs', WA, STEEP_GREEN + [c('temperatureC', 'gte', 12)], X, cls=TEMPERATE)
+add(B + 'jade_cliffs', WA, STEEP_GREEN, X, cls=WARM)
+
 def main(res):
     files = {f: json.load(open(os.path.join(res, f))) for f in ('biome_catalog.json', 'biome_catalog_BoP.json')}
     seen = set()

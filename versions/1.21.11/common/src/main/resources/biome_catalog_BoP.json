@@ -3012,6 +3012,89 @@
             "value": 0.12
           }
         ]
+      },
+      {
+        "zone": "mountain",
+        "rarity": 1000.0,
+        "conditions": [
+          {
+            "variable": "temperatureC",
+            "op": "between",
+            "value": 10,
+            "value2": 18
+          },
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "bareSlope",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "gte",
+            "value": 0.8
+          },
+          {
+            "variable": "moisture",
+            "op": "gte",
+            "value": 0.3
+          },
+          {
+            "variable": "temperatureC",
+            "op": "gte",
+            "value": 12
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "variantNoise",
+            "op": "gt",
+            "value": 0.12
+          }
+        ]
+      },
+      {
+        "zone": "mountain",
+        "rarity": 1000.0,
+        "conditions": [
+          {
+            "variable": "temperatureC",
+            "op": "between",
+            "value": 18,
+            "value2": 60
+          },
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "bareSlope",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "slope",
+            "op": "gte",
+            "value": 0.8
+          },
+          {
+            "variable": "moisture",
+            "op": "gte",
+            "value": 0.3
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "variantNoise",
+            "op": "gt",
+            "value": 0.12
+          }
+        ]
       }
     ],
     "requiredMods": [

@@ -33,7 +33,7 @@ public final class TerrainDiffusionApi {
     private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc");
 
     /** API revision; bumped whenever something here is added or changes meaning. */
-    public static final int API_VERSION = 2;   // 2: registerCaveBiome
+    public static final int API_VERSION = 3;   // 2: registerCaveBiome; 3: caveBiomePatchMargin
 
     /** Adds a surface feature placer. Returns false (and logs) if worldgen has already started. */
     public static boolean registerSurfacePlacer(SurfaceFeaturePlacer placer) {
@@ -66,6 +66,18 @@ public final class TerrainDiffusionApi {
      */
     public static boolean registerCaveBiome(CaveBiome biome) {
         return com.github.xandergos.terraindiffusionmc.world.RegisteredCaveBiomes.register(biome);
+    }
+
+    /**
+     * How far inside its own coarse patches a registered cave biome is at a column (API 3): the patch noise the biome
+     * source compares minus the threshold for the biome's {@code share}. Positive inside a patch, larger deeper inside it;
+     * where several registered biomes are eligible the largest margin wins, exactly as in the biome source. Climate and
+     * depth are not part of it (callers test those themselves). Pure and cheap: no terrain data, no world seed.
+     *
+     * @return the margin, or NaN when {@code biome} is not a registered cave biome
+     */
+    public static float caveBiomePatchMargin(net.minecraft.resources.ResourceLocation biome, int blockX, int blockZ) {
+        return com.github.xandergos.terraindiffusionmc.world.RegisteredCaveBiomes.patchMargin(biome, blockX, blockZ);
     }
 
     public static boolean registerUndergroundPlacer(UndergroundFeaturePlacer placer) {

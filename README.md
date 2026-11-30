@@ -332,6 +332,11 @@ surface_features.enabled=true
 climate.warm_mountains.enabled=true
 climate.warm_mountains.lapse_c_per_km=-1.5
 
+# Wet and dry sides of mountain ranges: windward flanks get more rain for biome choice (more
+# forest), lee flanks less (open grass and scrub). Rivers and terrain do not move. Changes
+# biomes above ~800 m; pick it before creating a world and keep it.
+climate.orographic.enabled=true
+
 # Snow depth from the ground temperature (1-7 layers, then a snow block plus layers in the
 # coldest places). Decoration only; changing it affects new chunks only.
 snow.depth_scaling=true

@@ -21,6 +21,8 @@ public record TerrainClimateSample(
         float sparsity,
         float slope,
         float growingSeasonDays,
+        /** Windward (+1) .. lee (-1) side of a mountain range, 0 below 800 m (see {@code ExposureField}). */
+        float exposure,
         boolean ocean,
         boolean snowy,
         boolean bareSlope,

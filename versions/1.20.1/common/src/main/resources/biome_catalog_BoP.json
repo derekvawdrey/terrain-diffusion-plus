@@ -1542,6 +1542,40 @@
           }
         ],
         "rarity": 10.0
+      },
+      {
+        "zone": "mountain",
+        "rarity": 1000.0,
+        "conditions": [
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "treeCoverage",
+            "op": "gte",
+            "value": 0.6
+          },
+          {
+            "variable": "exposure",
+            "op": "gte",
+            "value": 0.3
+          },
+          {
+            "variable": "temperatureC",
+            "op": "between",
+            "value": 8,
+            "value2": 20
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "paleNoise",
+            "op": "lt",
+            "value": -0.3
+          }
+        ]
       }
     ],
     "requiredMods": [
@@ -1962,6 +1996,39 @@
           }
         ],
         "rarity": 2.5
+      },
+      {
+        "zone": "mountain",
+        "rarity": 1000.0,
+        "conditions": [
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "treeCoverage",
+            "op": "gte",
+            "value": 0.6
+          },
+          {
+            "variable": "exposure",
+            "op": "gte",
+            "value": 0.3
+          },
+          {
+            "variable": "temperatureC",
+            "op": "gte",
+            "value": 14
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "cherryNoise",
+            "op": "gt",
+            "value": 0.1
+          }
+        ]
       }
     ],
     "requiredMods": [
@@ -2051,6 +2118,40 @@
             "op": "between",
             "value": -0.0967,
             "value2": 0.0967
+          }
+        ]
+      },
+      {
+        "zone": "mountain",
+        "rarity": 1000.0,
+        "conditions": [
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "treeCoverage",
+            "op": "gte",
+            "value": 0.6
+          },
+          {
+            "variable": "exposure",
+            "op": "gte",
+            "value": 0.3
+          },
+          {
+            "variable": "temperatureC",
+            "op": "between",
+            "value": 6,
+            "value2": 18
+          }
+        ],
+        "noiseConditions": [
+          {
+            "variable": "cherryNoise",
+            "op": "lt",
+            "value": -0.1
           }
         ]
       }
@@ -3093,6 +3194,37 @@
             "variable": "variantNoise",
             "op": "gt",
             "value": 0.12
+          }
+        ]
+      },
+      {
+        "zone": "mountain",
+        "rarity": 6.0,
+        "conditions": [
+          {
+            "variable": "snowy",
+            "op": "eq",
+            "bool": false
+          },
+          {
+            "variable": "bareSlope",
+            "op": "eq",
+            "bool": true
+          },
+          {
+            "variable": "exposure",
+            "op": "gte",
+            "value": 0.3
+          },
+          {
+            "variable": "temperatureC",
+            "op": "gte",
+            "value": 8
+          },
+          {
+            "variable": "moisture",
+            "op": "gte",
+            "value": 0.3
           }
         ]
       }

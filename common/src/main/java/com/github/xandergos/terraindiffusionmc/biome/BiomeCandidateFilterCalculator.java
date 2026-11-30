@@ -327,8 +327,24 @@ public final class BiomeCandidateFilterCalculator {
             }
         }
 
+        // Above the exposure fade-in the rules see orographic rain: up to OROGRAPHIC_GAIN_MM more on a
+        // windward flank, down to OROGRAPHIC_LEE_FACTOR of the coarse value on a lee flank. A coarse cell
+        // can therefore qualify with that much less (or more) precipitation than the rule names. Widened
+        // whether or not climate.orographic.enabled is on: a wider envelope is still a sound one.
+        if (bounds.max(CH_ELEVATION) > OROGRAPHIC_FADE_LOW_M && bounds.constrains(CH_PRECIPITATION)) {
+            float lo = bounds.min(CH_PRECIPITATION), hi = bounds.max(CH_PRECIPITATION);
+            bounds.byChannel.put(CH_PRECIPITATION, new float[]{
+                    lo == Float.NEGATIVE_INFINITY ? lo : Math.max(0f, lo - OROGRAPHIC_GAIN_MM),
+                    hi == Float.POSITIVE_INFINITY ? hi : hi / OROGRAPHIC_LEE_FACTOR});
+        }
+
         return bounds;
     }
+
+    /** Mirrors of {@code ExposureField}'s constants (this class is compiled standalone by biome-lab). */
+    private static final float OROGRAPHIC_FADE_LOW_M = 800f;
+    private static final float OROGRAPHIC_GAIN_MM = 150f;
+    private static final float OROGRAPHIC_LEE_FACTOR = 0.7f;
 
     /**
      * {@code classifyPixel} dispatches zones purely by elevation, so the zone name itself is a real

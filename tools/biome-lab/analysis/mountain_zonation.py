@@ -223,6 +223,22 @@ add(B + 'muskeg', WA, FZ + [c('slope', 'lte', 0.35), c('elevationM', 'lte', 4000
 STEEP_GREEN = [c('bareSlope', 'eq', False), c('slope', 'gte', 0.8), c('moisture', 'gte', 0.3)]
 add(B + 'jade_cliffs', WA, STEEP_GREEN + [c('temperatureC', 'gte', 12)], X, cls=TEMPERATE)
 add(B + 'jade_cliffs', WA, STEEP_GREEN, X, cls=WARM)
+# Wet side and dry side (exposure: windward +1 .. lee -1, see ExposureField). Windward flanks also get orographic rain
+# (climate.orographic.enabled), so they hold more forest; these put side-only biomes on each flank. Only clearly
+# exposed faces (|exposure| >= 0.3) take them, so the neutral band along crests and valley floors keeps the zonation's
+# own biomes instead of thin slivers. Review 2026-11-29: dark forest (giant mushrooms up to the summits), BoP lush
+# savanna (orange sand) and windswept savanna (bare stone) read as noise on a mountainside; the lee takes grassy
+# savanna and savanna plateau instead.
+WET, LEE = [c('exposure', 'gte', 0.3)], [c('exposure', 'lte', -0.3)]
+add(V + 'old_growth_pine_taiga', WA, NS + TC_FOREST + WET + T_(3, 14), N_('clearingNoise', 'gt', 0.1))
+add(V + 'flower_forest', WA, NS + WET + TC_WOOD + T_(4, 18), N_('flowerNoise', 'gt', 0.1))
+add(B + 'rainforest', WA, NS + TC_FOREST + WET + T_(14), N_('cherryNoise', 'gt', 0.1))
+add(B + 'redwood_forest', WA, NS + TC_FOREST + WET + T_(6, 18), N_('cherryNoise', 'lt', -0.1))
+add(B + 'jade_cliffs', 6.0, NS + BARE + WET + T_(8) + [c('moisture', 'gte', 0.3)])
+add(B + 'mystic_grove', WA, NS + TC_FOREST + WET + T_(8, 20), N_('paleNoise', 'lt', -0.3))
+add(V + 'savanna_plateau', WA, NS + LEE + [c('treeCoverage', 'lte', 0.4), c('bareSlope', 'eq', False)] + T_(10), N_('clearingNoise', 'lt', -0.1))
+add(V + 'savanna', WA, NS + LEE + [c('treeCoverage', 'lte', 0.7), c('bareSlope', 'eq', False)] + T_(14), N_('flowerNoise', 'lt', -0.1))
+
 
 def main(res):
     files = {f: json.load(open(os.path.join(res, f))) for f in ('biome_catalog.json', 'biome_catalog_BoP.json')}

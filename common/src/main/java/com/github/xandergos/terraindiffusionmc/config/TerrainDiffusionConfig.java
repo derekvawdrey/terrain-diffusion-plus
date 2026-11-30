@@ -47,6 +47,7 @@ public final class TerrainDiffusionConfig {
     private static final boolean DEFAULT_MOUNTAIN_CAVERNS = true;
     private static final float DEFAULT_MOUNTAIN_CAVERN_CHANCE_PERCENT = 30f;
     private static final boolean DEFAULT_WARM_MOUNTAINS_ENABLED = true;
+    private static final boolean DEFAULT_OROGRAPHIC_RAIN_ENABLED = true;
     /** C per km the warm-mountain belts ease the lapse rate towards; -6.5 is the normal rate. */
     private static final float DEFAULT_WARM_MOUNTAIN_LAPSE_C_PER_KM = -1.5f;
     /** Steepest lapse rate the climate regression may return, C per km (it used to allow -12). */
@@ -516,6 +517,16 @@ public final class TerrainDiffusionConfig {
 
     public static float mountainCavernChancePercent() {
         return readFloatInRange("caves.mountain_caverns.chance", DEFAULT_MOUNTAIN_CAVERN_CHANCE_PERCENT, 0f, 100f);
+    }
+
+    /**
+     * Orographic rain: the windward flank of a mountain range (see {@code ExposureField}) gets up to
+     * 150 mm more precipitation and the lee flank loses up to 30 % of its rain above 600 mm, for biome
+     * selection only -- rivers, lakes and terrain keep the model's precipitation. Gives every high range a greener wet side and a
+     * drier open side. Changes biomes above ~800 m: pick it before creating a world and keep it.
+     */
+    public static boolean orographicRainEnabled() {
+        return readBoolean("climate.orographic.enabled", DEFAULT_OROGRAPHIC_RAIN_ENABLED);
     }
 
     /**

@@ -39,12 +39,13 @@ HARD_BOUNDS = {
     "growingSeasonDays": (0.0, 365.0),
     "treeCoverage": (0.0, 1.0),
     "sparsity": (0.0, 1.0),
+    "exposure": (-1.0, 1.0),
 }
 
 NUMERIC_VARIABLES = (
     "elevationM", "temperatureC", "temperatureSeasonality", "precipitationMm",
     "precipitationCv", "moisture", "aridity", "treeMoisture", "treeCoverage", "sparsity",
-    "slope", "growingSeasonDays",
+    "slope", "growingSeasonDays", "exposure",
 )
 BOOL_VARIABLES = ("ocean", "snowy", "bareSlope", "mountain", "lowland")
 NOISE_VARIABLES = ("variantNoise", "cherryNoise", "paleNoise", "clearingNoise", "flowerNoise", "regionNoise")

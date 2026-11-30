@@ -121,7 +121,7 @@ public final class BiomeRuleEngine {
             java.util.Arrays.fill(noiseValues, Float.NaN);
         }
 
-        /** Loads the twelve numeric climate variables and the five boolean flags. */
+        /** Loads the thirteen numeric climate variables and the five boolean flags. */
         public void setClimate(TerrainClimateSample sample) {
             float[] values = climateValues;
             values[TerrainBiomeCondition.Variable.ELEVATION_M.ordinal()] = sample.elevationM();
@@ -136,6 +136,7 @@ public final class BiomeRuleEngine {
             values[TerrainBiomeCondition.Variable.SPARSITY.ordinal()] = sample.sparsity();
             values[TerrainBiomeCondition.Variable.SLOPE.ordinal()] = sample.slope();
             values[TerrainBiomeCondition.Variable.GROWING_SEASON_DAYS.ordinal()] = sample.growingSeasonDays();
+            values[TerrainBiomeCondition.Variable.EXPOSURE.ordinal()] = sample.exposure();
 
             boolean[] flags = climateFlags;
             flags[TerrainBiomeCondition.Variable.OCEAN.ordinal()] = sample.ocean();

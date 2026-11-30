@@ -29,7 +29,7 @@ public final class TerrainBiomeCondition {
      */
     public enum Variable {
         ELEVATION_M, TEMPERATURE_C, TEMPERATURE_SEASONALITY, PRECIPITATION_MM, PRECIPITATION_CV,
-        MOISTURE, ARIDITY, TREE_MOISTURE, TREE_COVERAGE, SPARSITY, SLOPE, GROWING_SEASON_DAYS,
+        MOISTURE, ARIDITY, TREE_MOISTURE, TREE_COVERAGE, SPARSITY, SLOPE, GROWING_SEASON_DAYS, EXPOSURE,
         OCEAN, SNOWY, BARE_SLOPE, MOUNTAIN, LOWLAND,
         VARIANT_NOISE, CHERRY_NOISE, PALE_NOISE, CLEARING_NOISE, FLOWER_NOISE, REGION_NOISE,
         UNKNOWN
@@ -120,6 +120,7 @@ public final class TerrainBiomeCondition {
             case "sparsity" -> Variable.SPARSITY;
             case "slope" -> Variable.SLOPE;
             case "growingSeasonDays" -> Variable.GROWING_SEASON_DAYS;
+            case "exposure" -> Variable.EXPOSURE;
             case "ocean" -> Variable.OCEAN;
             case "snowy" -> Variable.SNOWY;
             case "bareSlope" -> Variable.BARE_SLOPE;
@@ -180,6 +181,7 @@ public final class TerrainBiomeCondition {
             case SPARSITY -> sample.sparsity();
             case SLOPE -> sample.slope();
             case GROWING_SEASON_DAYS -> sample.growingSeasonDays();
+            case EXPOSURE -> sample.exposure();
             default -> Float.NaN;
         };
     }

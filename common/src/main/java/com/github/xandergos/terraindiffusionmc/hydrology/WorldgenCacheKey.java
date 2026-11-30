@@ -38,7 +38,8 @@ public final class WorldgenCacheKey {
         StringBuilder sb = new StringBuilder();
         sb.append("lapse=").append(TerrainDiffusionConfig.steepestLapseCPerKm())
           .append(";warm=").append(TerrainDiffusionConfig.warmMountainsEnabled())
-          .append(";warmLapse=").append(TerrainDiffusionConfig.warmMountainLapseCPerKm()).append(";biomes=");
+          .append(";warmLapse=").append(TerrainDiffusionConfig.warmMountainLapseCPerKm())
+          .append(";orographic=").append(TerrainDiffusionConfig.orographicRainEnabled()).append(";biomes=");
         // The whole active catalog, rules included (a rule change moves biomes as surely as a new biome does).
         List<String> entries = new ArrayList<>();
         com.google.gson.Gson gson = new com.google.gson.Gson();

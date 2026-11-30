@@ -80,6 +80,27 @@ N_QUANTILES = 64
 QUANTILE_EPS = 1e-4
 
 
+# ExposureField / climate.orographic.enabled (wet side and dry side of a range, 2026-11-29). The real field is
+# the wind (one ~24,000-block angle field) dotted with the coarse-map and landform elevation gradients; the lab
+# stands both terms in with uniform draws, which matches the measured split of mountain cells (~45 % windward
+# beyond +0.15, ~40 % lee beyond -0.15).
+OROGRAPHIC_ENABLED = True
+OROGRAPHIC_GAIN_MM, OROGRAPHIC_LEE_LOSS, OROGRAPHIC_LEE_FLOOR_MM = 150.0, 0.3, 600.0
+EXPOSURE_COARSE_WEIGHT, EXPOSURE_LOCAL_WEIGHT = 0.3, 0.7
+
+
+def smoothstep_between(lo, hi, v):
+    t = np.clip((v - lo) / (hi - lo), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+# BiomeClassifier.MOUNTAIN_STAYS_VEGETATED_* (2026-11-29): above 2500 m a bare-threshold slope keeps its vegetation
+# where the snow noise is above a threshold that climbs linearly from -1.0 just past the bare threshold to 0.4 at 0.5
+# past it; below 2500 m the old gate (variantNoise > 0.3, within 0.35) stays.
+MOUNTAIN_STAYS_VEGETATED_SPAN = 0.5
+MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN, MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MAX = -1.0, 0.4
+
+
 def _quantile_percentiles(n=N_QUANTILES, eps=QUANTILE_EPS) -> np.ndarray:
     i = np.arange(n)
     return (eps + i * (1.0 - 2 * eps) / (n - 1)) * 100.0
@@ -181,6 +202,7 @@ class ClimateSamples:
     sparsity: np.ndarray
     slope: np.ndarray
     growingSeasonDays: np.ndarray
+    exposure: np.ndarray
     ocean: np.ndarray
     snowy: np.ndarray
     bareSlope: np.ndarray
@@ -268,6 +290,12 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
     temp = temp_lapse + temp_noise
     tSeason = temp_std  # no extra noise added at classify time (matches Java)
     precip = np.maximum(0.0, precip_raw) * precip_noise_factor
+    rock_precip = precip   # BiomeClassifier: rock is decided on the wetter of the model and orographic precipitation
+    exposure = np.clip(EXPOSURE_COARSE_WEIGHT * rng.uniform(-1, 1, n) + EXPOSURE_LOCAL_WEIGHT * rng.uniform(-1, 1, n),
+                       -1.0, 1.0) * smoothstep_between(800.0, 1800.0, altM)
+    if OROGRAPHIC_ENABLED:   # BiomeClassifier.classifyPixel: classification only, hydrology keeps the model's precip
+        precip = precip - OROGRAPHIC_LEE_LOSS * np.maximum(0.0, -exposure) * np.maximum(0.0, precip - OROGRAPHIC_LEE_FLOOR_MM) \
+            + OROGRAPHIC_GAIN_MM * np.maximum(0.0, exposure) * smoothstep_between(1000.0, 2500.0, altM)
     pCV = precip_std  # no extra noise added at classify time (matches Java)
 
     tStd = tSeason / 100.0
@@ -276,6 +304,7 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
     aridity = precip / np.maximum(1.0, pet)
     seasonPenalty = 1.0 - 0.35 * _clip01(pCV / 100.0)
     treeMoisture = aridity * seasonPenalty
+    rockMoisture = np.maximum(rock_precip, precip) / np.maximum(1.0, pet) * seasonPenalty
 
     amplitude = tStd * 1.414
     x = np.divide(5.0 - temp, amplitude, out=np.full_like(temp, np.inf), where=amplitude >= 0.1)
@@ -289,7 +318,7 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
     gsFactor = _clip01((growingSeason - 60.0) / (150.0 - 60.0))
     effTreeMoisture = treeMoisture * gsFactor
 
-    moistureFactor = _clip01((treeMoisture - 0.35) / 0.45)
+    moistureFactor = _clip01((rockMoisture - 0.35) / 0.45)
     bareThreshold = 0.7 + (1.19 - 0.7) * moistureFactor
 
     treesNone = effTreeMoisture < 0.2
@@ -310,7 +339,12 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
     treesDense = np.where(slopeMedium, False, treesDense)
     treesRainforest = np.where(slopeMedium, False, treesRainforest)
 
-    staysVegetated = slopeBare & (slope < bareThreshold + 0.35) & (treeMoisture > 0.15) & (variant_noise > 0.3)
+    staysVegetated = slopeBare & (rockMoisture > 0.15) & np.where(
+        altM > 2500.0,
+        ((slope - bareThreshold) / MOUNTAIN_STAYS_VEGETATED_SPAN < 1.0)
+        & (snow_noise > MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN + (MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MAX
+           - MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN) * (slope - bareThreshold) / MOUNTAIN_STAYS_VEGETATED_SPAN),
+        (slope < bareThreshold + 0.35) & (variant_noise > 0.3))
     any_tree2 = treesForest | treesDense | treesRainforest
     treesSparse = np.where(staysVegetated & any_tree2, True, treesSparse)
     slopeBare = np.where(staysVegetated, False, slopeBare)
@@ -368,6 +402,7 @@ def simulate(pipeline: PipelineData, families: dict, n: int, seed: int = 0) -> C
         sparsity=sparsity,
         slope=slope,
         growingSeasonDays=growingSeason,
+        exposure=exposure,
         ocean=isOcean,
         snowy=hasSnow,
         bareSlope=slopeBare,

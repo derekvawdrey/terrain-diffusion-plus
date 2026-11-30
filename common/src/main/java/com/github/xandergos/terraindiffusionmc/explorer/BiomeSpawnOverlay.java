@@ -4,6 +4,8 @@ import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeRule;
 import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeSettlement;
 import com.github.xandergos.terraindiffusionmc.hydrology.HydrologyParallel;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.ExposureField;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LaplacianUtils;
 
 /**
@@ -61,6 +63,10 @@ public final class BiomeSpawnOverlay {
                                   int ci0, int cj0, int H, int W, int scale) {
         byte[] out = new byte[H * W];
         short target = settlement.index();
+        // The windward/lee side worldgen sees, range-scale half (the overlay has no real slopes either).
+        // Cells at the edge of the requested window read an edge-clamped gradient, so they are approximate.
+        ExposureField exposureField = ExposureField.fromCoarseElevation(elev, H, W, ci0, cj0,
+                256f * scale, 256f * WorldPipelineModelConfig.nativeResolution());
         HydrologyParallel.forEachRow(0, H, W, r -> {
             int ci = ci0 + r;
             for (int c = 0; c < W; c++) {
@@ -74,12 +80,13 @@ public final class BiomeSpawnOverlay {
                     for (int oj : SUBSAMPLE_OFFSETS) {
                         float blockX = (cj * 256 + oj) * (float) scale;
                         float blockZ = (ci * 256 + oi) * (float) scale;
+                        float exposure = exposureField.coarseExposure(blockX, blockZ, elev[idx]);
                         status = best(status, probe(settlement, target, elev[idx], temp[idx],
-                                tstd[idx], precip[idx], pcv[idx], FLAT_SLOPE, blockX, blockZ));
+                                tstd[idx], precip[idx], pcv[idx], FLAT_SLOPE, exposure, blockX, blockZ));
                         if (status == WINS) break sampling;
                         if (hasRelief) {
                             status = best(status, probe(settlement, target, elev[idx], temp[idx],
-                                    tstd[idx], precip[idx], pcv[idx], STEEP_SLOPE, blockX, blockZ));
+                                    tstd[idx], precip[idx], pcv[idx], STEEP_SLOPE, exposure, blockX, blockZ));
                             if (status == WINS) break sampling;
                         }
                     }
@@ -96,7 +103,7 @@ public final class BiomeSpawnOverlay {
 
     private static byte probe(TerrainBiomeSettlement settlement, short target,
                                float elevation, float temp, float tstd, float precip, float pcv,
-                               float slope, float blockX, float blockZ) {
+                               float slope, float exposure, float blockX, float blockZ) {
         // The coarse map carries the model's temperature at the cell's own elevation. Inside a
         // warm-mountain belt the pipeline eases the lapse rate above sea level, which lifts that
         // cell-centre temperature by the slope difference times its height; mirror it here (with
@@ -106,7 +113,7 @@ public final class BiomeSpawnOverlay {
                 LaplacianUtils.FALLBACK_LAPSE_BETA, LaplacianUtils.warmMountainTargetBeta());
         float warmedTemp = temp + (warmBeta - LaplacianUtils.FALLBACK_LAPSE_BETA) * Math.max(0f, elevation);
         BiomeClassifier.CoarseProbe probe =
-                BiomeClassifier.probeCoarsePixel(elevation, warmedTemp, tstd, precip, pcv, slope, blockX, blockZ);
+                BiomeClassifier.probeCoarsePixel(elevation, warmedTemp, tstd, precip, pcv, slope, exposure, blockX, blockZ);
         if (probe.winner() == target) return WINS;
         return anyRuleMatches(settlement, probe) ? ELIGIBLE : NONE;
     }

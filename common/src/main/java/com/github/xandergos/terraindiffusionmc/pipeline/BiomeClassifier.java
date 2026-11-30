@@ -154,6 +154,16 @@ public final class BiomeClassifier {
      */
     public static short[] classify(float[] elev, float[] climate, int i0, int j0,
                                     float[] elevPadded, int H, int W, float pixelSizeM) {
+        return classify(elev, climate, i0, j0, elevPadded, H, W, pixelSizeM, null);
+    }
+
+    /**
+     * As {@link #classify(float[], float[], int, int, float[], int, int, float)}, with the windward/lee
+     * {@code exposure} of every pixel ({@link ExposureField#exposurePlane}); null means 0 everywhere.
+     */
+    public static short[] classify(float[] elev, float[] climate, int i0, int j0,
+                                    float[] elevPadded, int H, int W, float pixelSizeM,
+                                    float[] exposure) {
         long tStart = System.nanoTime();
         short[] out = new short[H * W];
         short defaultBiome = REGISTRY.defaultBiomeIndex();
@@ -166,6 +176,7 @@ public final class BiomeClassifier {
         float[][] slopes = landformAndRawSlope(elevPadded, H, W, pixelSizeM);
         float[] slopeRatio = slopes[0];
         float[] rawSlope = slopes[1];
+        boolean orographic = TerrainDiffusionConfig.orographicRainEnabled();
         long tSlope = System.nanoTime();
 
         // Zone names resolve to rule-array indexes once per region instead of once per pixel.
@@ -201,7 +212,7 @@ public final class BiomeClassifier {
                 boolean coastline = isCoastlineCandidate(elev, H, W, r, c, elev[idx], rawSlope[idx]);
                 out[idx] = classifyPixel(elev[idx], climate, H, W, idx, tempNoise,
                         precipNoiseFactor, snowNoise, variantNoise, regionNoise,
-                        slopeRatio[idx], coastline,
+                        slopeRatio[idx], exposure != null ? exposure[idx] : 0f, orographic, coastline,
                         nx, ny, scratch, zones);
             }
         });
@@ -390,16 +401,23 @@ public final class BiomeClassifier {
     private static short classifyPixel(float elevation, float[] climate, int H, int W, int idx,
                                         float tempNoise, float precipNoiseFactor, float snowNoise,
                                         float variantNoise, float regionNoise,
-                                        float slope, boolean coastline,
+                                        float slope, float exposure, boolean orographic, boolean coastline,
                                         float worldX, float worldZ,
                                         BiomeRuleEngine.Scratch scratch, ZoneIds zones) {
         float temp = climate[idx] + tempNoise;
         float tSeason = climate[H * W + idx];
         float precip = Math.max(0f, climate[2 * H * W + idx]) * precipNoiseFactor;
+        // Orographic rain for the biome rules only: hydrology already ran on the model's precipitation.
+        // Rock is decided on the wetter of the two, so a lee face can lose trees but never turns to rock.
+        float rockPrecip = precip;
+        if (orographic) {
+            precip = ExposureField.orographicPrecip(precip, exposure, Math.max(0f, elevation));
+            rockPrecip = Math.max(rockPrecip, precip);
+        }
         float pCV = climate[3 * H * W + idx];
 
         TerrainClimateSample sample = deriveSample(elevation, temp, tSeason, precip, pCV,
-                snowNoise, variantNoise, slope);
+                snowNoise, variantNoise, slope, exposure, rockPrecip);
         scratch.setClimate(sample);
         scratch.setNoise(variantNoise, Float.NaN, Float.NaN, Float.NaN, Float.NaN,
                 regionNoise);
@@ -465,7 +483,8 @@ public final class BiomeClassifier {
      */
     private static TerrainClimateSample deriveSample(float elevation, float temp, float tSeason,
                                                       float precip, float pCV, float snowNoise,
-                                                      float variantNoise, float slope) {
+                                                      float variantNoise, float slope, float exposure,
+                                                      float rockPrecip) {
         float altM = Math.max(0f, elevation);
 
         float tStd = tSeason / 100f;
@@ -474,6 +493,9 @@ public final class BiomeClassifier {
         float aridity = precip / Math.max(1f, pet);
         float seasonPenalty = 1f - 0.35f * clamp01(pCV / 100f);
         float treeMoisture = aridity * seasonPenalty;
+        // The moisture that decides bare rock (threshold and the stays-vegetated test): the model's own
+        // precipitation, or the orographic one where that is wetter (see classifyPixel).
+        float rockMoisture = rockPrecip / Math.max(1f, pet) * seasonPenalty;
 
         float amplitude = tStd * 1.414f;
         float growingSeason;
@@ -489,7 +511,7 @@ public final class BiomeClassifier {
         float gsFactor = clamp01((growingSeason - 60f) / (150f - 60f));
         float effTreeMoisture = treeMoisture * gsFactor;
 
-        float moistureFactor = clamp01((treeMoisture - 0.35f) / 0.45f);
+        float moistureFactor = clamp01((rockMoisture - 0.35f) / 0.45f);
         float bareThreshold = 0.7f + (1.19f - 0.7f) * moistureFactor;
 
         boolean treesNone = effTreeMoisture < 0.2f;
@@ -510,12 +532,30 @@ public final class BiomeClassifier {
             treesRainforest = false;
         }
         if (slopeBare) {
-            // Slopes just past the bare threshold in moist/temperate climates sometimes keep
-            // clinging scrub or trees instead of going fully barren, so mountainsides aren't
-            // uniformly rock. Gated by variantNoise for spatially coherent patches (not pixel
-            // jitter) and capped well short of true near-vertical terrain.
-            boolean staysVegetated = slope < bareThreshold + 0.35f && treeMoisture > 0.15f
-                    && variantNoise > 0.3f;
+            // Slopes just past the bare threshold in moist/temperate climates often keep clinging
+            // scrub or trees instead of going fully barren, so mountainsides aren't uniformly rock.
+            // Gated by a noise field for spatially coherent patches (not pixel jitter) and capped
+            // well short of true near-vertical terrain.
+            //
+            // Below the mountain zone the gate is variantNoise > 0.3 (about a tenth of such
+            // slopes), as it always was. Inside it (2026-11-29, varied mountains: steep ranges
+            // were half bare rock) most such slopes stay green, and fewer the steeper they are:
+            // the snow-noise threshold climbs from MIN (nine in ten stay green) just past the bare
+            // threshold to MAX (three in ten) at the end of the span, so the rock that is left
+            // follows the steepest faces instead of sitting in round patches. The gate is the
+            // snow field rather than variantNoise because the mountain catalog picks its rock
+            // flavours (crag / jade cliffs high, gravel low, stony peaks between) from
+            // variantNoise; a variantNoise gate would erase whole flavours instead of thinning
+            // all of them alike.
+            boolean staysVegetated;
+            if (altM > 2500f) {
+                float excess = (slope - bareThreshold) / MOUNTAIN_STAYS_VEGETATED_SPAN;
+                staysVegetated = excess < 1f && rockMoisture > 0.15f
+                        && snowNoise > MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN
+                                + (MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MAX - MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN) * excess;
+            } else {
+                staysVegetated = slope < bareThreshold + 0.35f && rockMoisture > 0.15f && variantNoise > 0.3f;
+            }
             if (staysVegetated) {
                 slopeBare = false;
                 if (treesForest || treesDense || treesRainforest) treesSparse = true;
@@ -560,8 +600,14 @@ public final class BiomeClassifier {
         // every non-ocean zone is only reached when elevation >= 0, where the two are identical.
         return new TerrainClimateSample(elevation, temp, tSeason, precip, pCV,
                 treeMoisture, aridity, treeMoisture, treeCoverage, sparsity, slope, growingSeason,
-                isOcean, hasSnow, slopeBare, mountains, lowland);
+                exposure, isOcean, hasSnow, slopeBare, mountains, lowland);
     }
+
+    /** Mountain zone: a slope up to this far past the bare threshold may keep its vegetation (see deriveSample). */
+    static final float MOUNTAIN_STAYS_VEGETATED_SPAN = 0.5f;
+    /** Mountain zone: snow-noise threshold for keeping it just past the bare threshold (92 % of the field lies above)
+     *  and at the end of the span (30 % lies above); linear in between. */
+    static final float MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MIN = -1.0f, MOUNTAIN_STAYS_VEGETATED_SNOW_NOISE_MAX = 0.4f;
 
     /** The zone {@code classifyPixel} dispatches this sample to (before the bareSlope pass). */
     public static String zoneFor(TerrainClimateSample sample, boolean coastline) {
@@ -605,11 +651,23 @@ public final class BiomeClassifier {
     public static CoarseProbe probeCoarsePixel(float elevation, float baseTemp, float tSeason,
                                                 float basePrecip, float pCV, float slope,
                                                 float blockX, float blockZ) {
+        return probeCoarsePixel(elevation, baseTemp, tSeason, basePrecip, pCV, slope, 0f, blockX, blockZ);
+    }
+
+    /** As above, on the given windward/lee {@code exposure} (e.g. {@link ExposureField#coarseExposure}). */
+    public static CoarseProbe probeCoarsePixel(float elevation, float baseTemp, float tSeason,
+                                                float basePrecip, float pCV, float slope, float exposure,
+                                                float blockX, float blockZ) {
         float tnc = TEMP_NOISE.GetNoise(blockX, blockZ);
         float tnf = TEMP_NOISE_FINE.GetNoise(blockX, blockZ);
         float temp = baseTemp + 0.4f * tnc + 0.2f * tnf;
 
         float precip = Math.max(0f, basePrecip) * (1.0f + 0.2f * PRECIP_NOISE.GetNoise(blockX, blockZ));
+        float rockPrecip = precip;
+        if (TerrainDiffusionConfig.orographicRainEnabled()) {
+            precip = ExposureField.orographicPrecip(precip, exposure, Math.max(0f, elevation));
+            rockPrecip = Math.max(rockPrecip, precip);
+        }
 
         float snc = SNOW_NOISE.GetNoise(blockX, blockZ);
         float snf = SNOW_NOISE_FINE.GetNoise(blockX, blockZ);
@@ -617,7 +675,7 @@ public final class BiomeClassifier {
 
         float variantNoise = BIOME_VARIANT_NOISE.GetNoise(blockX, blockZ);
         TerrainClimateSample sample = deriveSample(elevation, temp, tSeason, precip, pCV,
-                snowNoise, variantNoise, slope);
+                snowNoise, variantNoise, slope, exposure, rockPrecip);
         TerrainBiomeNoiseSample noise = new TerrainBiomeNoiseSample(
                 variantNoise,
                 CHERRY_GROVE_NOISE.GetNoise(blockX, blockZ),
@@ -710,6 +768,11 @@ public final class BiomeClassifier {
         for (int r = 0; r < H; r++) System.arraycopy(blurred, (r + ring) * SW + ring, landform, r * W, W);
 
         return new float[][]{landform, raw};
+    }
+
+    /** The uniform border of a padded {@code (H+2b) x (W+2b)} array. */
+    static int inferBorderOf(int paddedLength, int H, int W) {
+        return inferBorder(paddedLength, H, W);
     }
 
     private static int inferBorder(int paddedLength, int H, int W) {

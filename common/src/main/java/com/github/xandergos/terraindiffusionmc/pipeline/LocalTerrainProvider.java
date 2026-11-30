@@ -616,6 +616,31 @@ public final class LocalTerrainProvider {
 
     /** Native pixels per coarse map cell. */
     private static final int COARSE_CELL_NATIVE_PX = 256;
+
+    /**
+     * The range-scale windward/lee field around a square block region, from the coarse map (already
+     * computed for the region's climate, so this is a cache read). The window reaches
+     * {@link ExposureField#COARSE_MARGIN_CELLS} + 1 cells past the region, so every value the region
+     * reads is independent of the window edge and neighbouring tiles agree exactly.
+     */
+    private ExposureField exposureFieldFor(int i0, int j0, int size, int scale) {
+        int cellBlocks = COARSE_CELL_NATIVE_PX * Math.max(1, scale);
+        int margin = ExposureField.COARSE_MARGIN_CELLS + 1;
+        int ci0 = Math.floorDiv(i0, cellBlocks) - margin;
+        int cj0 = Math.floorDiv(j0, cellBlocks) - margin;
+        int ci1 = Math.floorDiv(i0 + size - 1, cellBlocks) + 1 + margin;
+        int cj1 = Math.floorDiv(j0 + size - 1, cellBlocks) + 1 + margin;
+        FloatTensor slice = pipeline.getCoarseSlice(ci0, cj0, ci1, cj1);
+        int cH = ci1 - ci0, cW = cj1 - cj0, plane = cH * cW;
+        float[] elevationM = new float[plane];
+        for (int idx = 0; idx < plane; idx++) {
+            float w = slice.data[6 * plane + idx];
+            float v = w > 1e-6f ? slice.data[idx] / w : 0f;
+            elevationM[idx] = Math.signum(v) * v * v;
+        }
+        return ExposureField.fromCoarseElevation(elevationM, cH, cW, ci0, cj0, cellBlocks,
+                COARSE_CELL_NATIVE_PX * NATIVE_RESOLUTION);
+    }
     /** Approximate regions kept for the duration of a search; ~130 KB each at the default 256 tile. */
     private static final int APPROXIMATE_CACHE_ENTRIES = 96;
     private static final Map<CacheKey, HeightmapData> APPROXIMATE_CACHE = new LinkedHashMap<>(64, 0.75f, true) {
@@ -657,6 +682,14 @@ public final class LocalTerrainProvider {
         for (int idx = 0; idx < plane; idx++) {
             float w = slice.data[6 * plane + idx];
             float elevRaw = w > 1e-8f ? slice.data[idx] / w : 0f;
+            elevationM[idx] = Math.signum(elevRaw) * elevRaw * elevRaw;
+        }
+        // Same windward/lee side as worldgen, range-scale half only (the ridge half needs real terrain).
+        ExposureField exposureField = ExposureField.fromCoarseElevation(elevationM, cH, cW, ci0, cj0, cellBlocks,
+                COARSE_CELL_NATIVE_PX * NATIVE_RESOLUTION);
+        for (int idx = 0; idx < plane; idx++) {
+            float w = slice.data[6 * plane + idx];
+            float elevRaw = w > 1e-8f ? slice.data[idx] / w : 0f;
             // Channel 0 is signed-sqrt elevation, the same encoding the explorer decodes.
             float elev = Math.signum(elevRaw) * elevRaw * elevRaw;
             float temp = w > 1e-8f ? slice.data[2 * plane + idx] / w : 0f;
@@ -666,7 +699,8 @@ public final class LocalTerrainProvider {
             elevationM[idx] = elev;
             int ci = ci0 + idx / cW, cj = cj0 + idx % cW;
             float blockX = (cj + 0.5f) * cellBlocks, blockZ = (ci + 0.5f) * cellBlocks;
-            cellBiome[idx] = BiomeClassifier.probeCoarsePixel(elev, temp, tStd, precip, pCV, 0f, blockX, blockZ).winner();
+            cellBiome[idx] = BiomeClassifier.probeCoarsePixel(elev, temp, tStd, precip, pCV, 0f,
+                    exposureField.coarseExposure(blockX, blockZ, elev), blockX, blockZ).winner();
         }
         int H = i2 - i1, W = j2 - j1;
         short[][] heightmap = new short[H][W];
@@ -1165,8 +1199,21 @@ public final class LocalTerrainProvider {
                 analysisWidth);
         long tCrop = System.nanoTime();
         dumpClimateForAnalysis(coreClimate, coreSize, coreJ0, coreI0);
+        // Windward/lee exposure. It is exactly 0 at or below its fade-in elevation, so lowland tiles skip the
+        // coarse read and the wider crop entirely.
+        float coreMax = Float.NEGATIVE_INFINITY;
+        for (float e : coreElevation) if (e > coreMax) coreMax = e;
+        float[] exposure = null;
+        if (coreMax > ExposureField.FADE_LOW_M) {
+            int exposureBorder = Math.min(ExposureField.INPUT_BORDER, halo);
+            float[] exposureElevation = carved.cropAdjustedElevation(
+                    halo - exposureBorder, halo - exposureBorder, coreSize + 2 * exposureBorder,
+                    coreSize + 2 * exposureBorder, analysisWidth);
+            exposure = ExposureField.exposurePlane(exposureFieldFor(coreI0, coreJ0, coreSize, scale),
+                    coreElevation, exposureElevation, coreI0, coreJ0, coreSize, coreSize, pixelSizeM);
+        }
         short[] biomes = BiomeClassifier.classify(coreElevation, coreClimate,
-                coreI0, coreJ0, classifierElevation, coreSize, coreSize, pixelSizeM);
+                coreI0, coreJ0, classifierElevation, coreSize, coreSize, pixelSizeM, exposure);
         long tClassify = System.nanoTime();
         FluvialRiverNetwork.applyRiverBiomesFromWindow(
                 biomes, coreClimate, topology, halo, halo, coreSize, coreSize);
